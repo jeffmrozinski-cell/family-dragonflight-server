@@ -1,0 +1,92 @@
+﻿# ===== Local artifacts / private binaries =====
+local-artifacts/
+*.7z
+*.zip
+*.rar
+
+# ===== Runtime / generated server artifacts =====
+runtime/
+build/
+Build/
+bin/
+obj/
+out/
+logs/
+*.log
+*.tmp
+*.cache
+out.txt
+
+# ===== TrinityCore generated game data =====
+maps/
+vmaps/
+mmaps/
+dbc/
+gt/
+Cameras/
+Buildings/
+
+# ===== Playtest raw captures =====
+playtest/captures/
+playtest/raw/
+ops/out/
+
+# ===== WoW client artifacts - never commit client content =====
+client/
+Firestorm/
+WoW*/
+Data/
+Cache/
+Errors/
+Logs/
+Screenshots/
+*.MPQ
+*.idx
+*.data
+*.build.info
+
+# ===== IDE / system =====
+.vs/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ===== Old nested repo metadata preserved locally =====
+**/.git.old*/
+**/.git.old-trinitycore/
+
+# ===== Secrets / local configs =====
+*.conf.local
+*.secret
+*.password
+*.local
+
+# ===== Local CMake / Visual Studio build trees =====
+server/build*/
+server/**/build*/
+build*/
+Build*/
+**/CMakeFiles/
+**/CMakeCache.txt
+**/*.vcxproj.user
+**/*.suo
+**/*.user
+**/*.pch
+**/*.obj
+**/*.lib
+**/*.pdb
+**/*.ilk
+**/*.exp
+**/*.tlog
+**/*.lastbuildstate
+**/x64/
+**/RelWithDebInfo/
+**/Debug/
+**/Release/
+
+# ===== Local migration scratch inside absorbed upstream tree =====
+server/TrinityCore/tickets/
+server/TrinityCore/**/*.bak-wowdf-*
+server/TrinityCore/**/*.bak

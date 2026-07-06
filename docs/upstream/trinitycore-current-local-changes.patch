@@ -1,0 +1,1470 @@
+diff --git a/dep/CascLib/src/CascIndexFiles.cpp b/dep/CascLib/src/CascIndexFiles.cpp
+index c26a975bad..b3bb1e58f4 100644
+--- a/dep/CascLib/src/CascIndexFiles.cpp
++++ b/dep/CascLib/src/CascIndexFiles.cpp
+@@ -1,4 +1,4 @@
+-/*****************************************************************************/
++﻿/*****************************************************************************/
+ /* CascIndexFiles.cpp                     Copyright (c) Ladislav Zezula 2019 */
+ /*---------------------------------------------------------------------------*/
+ /* Index file support                                                        */
+@@ -10,6 +10,10 @@
+ 
+ #define __CASCLIB_SELF__
+ #include "CascLib.h"
++
++#ifdef _WIN32
++#include <windows.h>
++#endif
+ #include "CascCommon.h"
+ 
+ //-----------------------------------------------------------------------------
+@@ -711,7 +715,10 @@ static DWORD BuildMapOfArchiveIndices(TCascStorage * hs)
+     DWORD dwErrCode;
+ 
+     // Create the map
+-    dwErrCode = hs->IndexMap.Create(nItemCount, MD5_HASH_SIZE, FIELD_OFFSET(CASC_EKEY_ENTRY, EKey));
++        // WoW DF Firestorm extraction compatibility:
++    // Archive indexes may use trimmed EKeys. Match using the EKey length captured
++    // from the archive index footer rather than the full 16-byte MD5 size.
++    dwErrCode = hs->IndexMap.Create(nItemCount, hs->EKeyLength, FIELD_OFFSET(CASC_EKEY_ENTRY, EKey));
+     if(dwErrCode != ERROR_SUCCESS)
+         return dwErrCode;
+ 
+@@ -754,16 +761,29 @@ static DWORD LoadArchiveIndexFiles(TCascStorage * hs)
+             dwErrCode = ERROR_CANCELLED;
+             break;
+         }
+-
+         // Fetch and parse the archive index
+-        dwErrCode = FetchCascFile(hs, PathTypeData, pbIndexHash, _T(".index"), LocalPath);
++        // WoW DF Firestorm extraction compatibility:
++        // Firestorm packages CDN archive indexes under Data\indices\<hash>.index,
++        // while FetchCascFile(PathTypeData, ..., ".index") looks under Data\data.
++        TCHAR szArchiveIndexName[MD5_STRING_SIZE + 1];
++        StringFromBinary(pbIndexHash, MD5_HASH_SIZE, szArchiveIndexName);
++
++        LocalPath.Create(hs->szDataPath, _T("indices"), NULL);
++        LocalPath.AppendString(szArchiveIndexName, true);
++        LocalPath.AppendString(_T(".index"), false);
++
++        if((dwErrCode = LoadFileToMemory(LocalPath, FileData)) != ERROR_SUCCESS)
++        {
++
++            dwErrCode = FetchCascFile(hs, PathTypeData, pbIndexHash, _T(".index"), LocalPath);
++
++            if(dwErrCode == ERROR_SUCCESS)
++                dwErrCode = LoadFileToMemory(LocalPath, FileData);
++        }
++
+         if(dwErrCode == ERROR_SUCCESS)
+         {
+-            // Load the index file to memory
+-            if((dwErrCode = LoadFileToMemory(LocalPath, FileData)) == ERROR_SUCCESS)
+-            {
+-                dwErrCode = LoadArchiveIndexFile(hs, FileData.pbData, FileData.cbData, i);
+-            }
++            dwErrCode = LoadArchiveIndexFile(hs, FileData.pbData, FileData.cbData, i);
+         }
+ 
+         // Break if an error
+@@ -780,14 +800,327 @@ static DWORD LoadArchiveIndexFiles(TCascStorage * hs)
+ //-----------------------------------------------------------------------------
+ // Public functions
+ 
++#ifdef _WIN32
++bool FirestormFindLocalIdxEntry(TCascStorage * hs, PCASC_CKEY_ENTRY pCKeyEntry)
++{
++    TCHAR szSearchMask[MAX_PATH];
++    TCHAR szIdxPath[MAX_PATH];
++
++#ifdef UNICODE
++    _snwprintf(szSearchMask, MAX_PATH, L"%s\\*.idx", hs->szIndexPath);
++#else
++    _snprintf(szSearchMask, MAX_PATH, "%s\\*.idx", hs->szIndexPath);
++#endif
++
++    WIN32_FIND_DATA FindData;
++    HANDLE hFind = FindFirstFile(szSearchMask, &FindData);
++    if(hFind == INVALID_HANDLE_VALUE)
++        return false;
++
++    bool bFound = false;
++
++    do
++    {
++        if(FindData.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
++            continue;
++
++#ifdef UNICODE
++        _snwprintf(szIdxPath, MAX_PATH, L"%s\\%s", hs->szIndexPath, FindData.cFileName);
++#else
++        _snprintf(szIdxPath, MAX_PATH, "%s\\%s", hs->szIndexPath, FindData.cFileName);
++#endif
++
++        HANDLE hFile = CreateFile(szIdxPath, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
++        if(hFile == INVALID_HANDLE_VALUE)
++            continue;
++
++        LARGE_INTEGER liSize;
++        if(!GetFileSizeEx(hFile, &liSize) || liSize.QuadPart < 18 || liSize.QuadPart > 64 * 1024 * 1024)
++        {
++            CloseHandle(hFile);
++            continue;
++        }
++
++        DWORD cbFile = (DWORD)liSize.QuadPart;
++        BYTE * pbFile = new BYTE[cbFile];
++        DWORD cbRead = 0;
++
++        if(ReadFile(hFile, pbFile, cbFile, &cbRead, NULL) && cbRead == cbFile)
++        {
++            for(DWORD i = 4; i + 18 <= cbFile; i += 18)
++            {
++                // Firestorm local .idx entries use 9-byte EKey prefixes.
++                if(!memcmp(pbFile + i, pCKeyEntry->EKey, 9))
++                {
++                    ULONGLONG LocalStorageOffset = 0;
++                    for(int j = 0; j < 5; j++)
++                        LocalStorageOffset = (LocalStorageOffset << 8) | pbFile[i + 9 + j];
++
++                    // Firestorm local .idx uses 30 low bits for archive-local offset.
++                    ULONGLONG ArchiveIndex = LocalStorageOffset >> 30;
++                    ULONGLONG ArchiveOffs = LocalStorageOffset & ((1ULL << 30) - 1);
++
++                    // Local .idx size field is little-endian and includes the Firestorm record preamble.
++                    DWORD LocalEncodedSize =
++                        ((DWORD)pbFile[i + 14]) |
++                        ((DWORD)pbFile[i + 15] << 8) |
++                        ((DWORD)pbFile[i + 16] << 16) |
++                        ((DWORD)pbFile[i + 17] << 24);
++
++                    // Validate the candidate by checking the physical data archive.
++                    // Firestorm data records at the decoded offset begin with the full EKey reversed.
++                    if(ArchiveIndex > 999)
++                        continue;
++
++                    TCHAR szDataArchivePath[MAX_PATH];
++#ifdef UNICODE
++                    _snwprintf(szDataArchivePath, MAX_PATH, L"%s\\data.%03llu", hs->szIndexPath, (unsigned long long)ArchiveIndex);
++#else
++                    _snprintf(szDataArchivePath, MAX_PATH, "%s\\data.%03llu", hs->szIndexPath, (unsigned long long)ArchiveIndex);
++#endif
++
++                    HANDLE hDataFile = CreateFile(szDataArchivePath, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
++                    if(hDataFile == INVALID_HANDLE_VALUE)
++                        continue;
++
++                    LARGE_INTEGER liDataSize;
++                    if(!GetFileSizeEx(hDataFile, &liDataSize) || (ULONGLONG)liDataSize.QuadPart < ArchiveOffs + MD5_HASH_SIZE)
++                    {
++                        CloseHandle(hDataFile);
++                        continue;
++                    }
++
++                    LARGE_INTEGER liArchiveOffs;
++                    liArchiveOffs.QuadPart = ArchiveOffs;
++                    if(!SetFilePointerEx(hDataFile, liArchiveOffs, NULL, FILE_BEGIN))
++                    {
++                        CloseHandle(hDataFile);
++                        continue;
++                    }
++
++                    BYTE HeaderEKey[MD5_HASH_SIZE] = { 0 };
++                    DWORD cbHeaderRead = 0;
++                    if(!ReadFile(hDataFile, HeaderEKey, MD5_HASH_SIZE, &cbHeaderRead, NULL) || cbHeaderRead != MD5_HASH_SIZE)
++                    {
++                        CloseHandle(hDataFile);
++                        continue;
++                    }
++
++                    CloseHandle(hDataFile);
++
++                    bool bHeaderMatchesFullReverse = true;
++                    for(int k = 0; k < MD5_HASH_SIZE; k++)
++                    {
++                        if(HeaderEKey[k] != pCKeyEntry->EKey[MD5_HASH_SIZE - 1 - k])
++                        {
++                            bHeaderMatchesFullReverse = false;
++                            break;
++                        }
++                    }
++
++                    // Some Firestorm records store seven zero bytes followed by the
++                    // reversed 9-byte EKey prefix rather than the full reversed EKey.
++                    bool bHeaderMatchesZeroPaddedPrefix = true;
++                    for(int k = 0; k < 7; k++)
++                    {
++                        if(HeaderEKey[k] != 0)
++                        {
++                            bHeaderMatchesZeroPaddedPrefix = false;
++                            break;
++                        }
++                    }
++
++                    if(bHeaderMatchesZeroPaddedPrefix)
++                    {
++                        for(int k = 0; k < 9; k++)
++                        {
++                            if(HeaderEKey[7 + k] != pCKeyEntry->EKey[8 - k])
++                            {
++                                bHeaderMatchesZeroPaddedPrefix = false;
++                                break;
++                            }
++                        }
++                    }
++
++                    if(!bHeaderMatchesFullReverse && !bHeaderMatchesZeroPaddedPrefix)
++                        continue;
++
++                    // Firestorm local records have a 30-byte preamble, then BLTE.
++                    // Do not accept a candidate unless the BLTE payload marker is present.
++                    HANDLE hBlteFile = CreateFile(szDataArchivePath, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
++                    if(hBlteFile == INVALID_HANDLE_VALUE)
++                        continue;
++
++                    LARGE_INTEGER liBlteOffs;
++                    liBlteOffs.QuadPart = ArchiveOffs + 30;
++                    if(!SetFilePointerEx(hBlteFile, liBlteOffs, NULL, FILE_BEGIN))
++                    {
++                        CloseHandle(hBlteFile);
++                        continue;
++                    }
++
++                    BYTE BlteMagic[4] = { 0 };
++                    DWORD cbBlteRead = 0;
++                    if(!ReadFile(hBlteFile, BlteMagic, 4, &cbBlteRead, NULL) || cbBlteRead != 4)
++                    {
++                        CloseHandle(hBlteFile);
++                        continue;
++                    }
++
++                    CloseHandle(hBlteFile);
++
++                    if(BlteMagic[0] != 'B' || BlteMagic[1] != 'L' || BlteMagic[2] != 'T' || BlteMagic[3] != 'E')
++                        continue;
++
++                    // Full-reversed records are normal Firestorm/CASC local records and work from raw offset.
++                    // Zero-padded-prefix records do not carry the full EKey preamble CascLib expects, so expose
++                    // the actual BLTE payload directly.
++                    if(bHeaderMatchesZeroPaddedPrefix && !bHeaderMatchesFullReverse)
++                    {
++                        ArchiveOffs += 30;
++                        if(LocalEncodedSize > 30)
++                            LocalEncodedSize -= 30;
++                    }
++
++                    pCKeyEntry->StorageOffset = (ArchiveIndex << hs->FileOffsetBits) | ArchiveOffs;
++                    pCKeyEntry->EncodedSize = LocalEncodedSize;
++                    pCKeyEntry->Flags |= CASC_CE_FILE_IS_LOCAL;
++
++                    char szEKey[MD5_STRING_SIZE + 1] = { 0 };
++                    StringFromBinary(pCKeyEntry->EKey, MD5_HASH_SIZE, szEKey);
++
++                    bFound = true;
++                    break;
++                }
++            }
++        }
++
++        delete [] pbFile;
++        CloseHandle(hFile);
++
++        if(bFound)
++            break;
++    }
++    while(FindNextFile(hFind, &FindData));
++
++    FindClose(hFind);
++    return bFound;
++}
++#endif
++
++#ifdef _WIN32
++static int g_firestormLoadIndexFilesCallCount = 0;
++static int g_firestormSecondPassCopyTraceCount = 0;
++static int g_firestormAfterHardcodedRootFallback = 0;
++#endif
+ bool CopyEKeyEntry(TCascStorage * hs, PCASC_CKEY_ENTRY pCKeyEntry)
+ {
++    static int s_firestormCopyTraceCount = 0;
++    if(g_firestormLoadIndexFilesCallCount >= 2 &&
++       g_firestormSecondPassCopyTraceCount < 3000 &&
++       (
++           g_firestormAfterHardcodedRootFallback ||
++           pCKeyEntry->Flags != 0x00000016 ||
++           memcmp(pCKeyEntry->EKey, "\xf6\x05\xfa\x8f\x89\xd9\xe1\xe8\x79\xb1\xe8\xfe\xea\x66\x82\x6d", 16) == 0 ||
++           memcmp(pCKeyEntry->EKey, "\x81\x5c\x7f\x8c\xec\x41\xb6\x3f\x7a\x09\xe1\x8e\x19\xc3\x21\x2d", 16) == 0 ||
++           memcmp(pCKeyEntry->EKey, "\x65\xbc\x35\xae\x4d\x5c\x69\x75\x37\xf0\x86\x17\x9c\x7c\x8b\x21", 16) == 0 ||
++           memcmp(pCKeyEntry->EKey, "\x42\x88\x46\x4d\xff\xef\x47\x8d\x3f\x07\x84\xf6\x1c\xe0\xcb\x3c", 16) == 0
++       ))
++    {
++        s_firestormCopyTraceCount++;
++        g_firestormSecondPassCopyTraceCount++;
++    }
++
+     // Don't do this on online storages
+     if(!(hs->dwFeatures & CASC_FEATURE_ONLINE))
+     {
++        if((pCKeyEntry->Flags & CASC_CE_FILE_IS_LOCAL) && pCKeyEntry->StorageOffset != CASC_INVALID_OFFS64)
++        {
++#ifdef _WIN32
++            if(g_firestormLoadIndexFilesCallCount >= 2 &&
++               (
++                   pCKeyEntry->Flags != 0x00000016 ||
++                   memcmp(pCKeyEntry->EKey, "\x81\x5c\x7f\x8c\xec\x41\xb6\x3f\x7a\x09\xe1\x8e\x19\xc3\x21\x2d", 16) == 0 ||
++                   memcmp(pCKeyEntry->EKey, "\x65\xbc\x35\xae\x4d\x5c\x69\x75\x37\xf0\x86\x17\x9c\x7c\x8b\x21", 16) == 0
++               ))
++            {
++            }
++#endif
++            return true;
++        }
++
++        PCASC_EKEY_ENTRY pArchiveEKeyEntry;
+         LPBYTE pbEKeyEntry;
+ 
+-        // If the file was found, then copy the content to the CKey entry
++        // WoW DF Firestorm extraction compatibility:
++        // When using CDN archive indexes for a .build.info storage, the EKey entries
++        // are in IndexMap rather than IndexEKeyMap.
++#ifdef _WIN32
++        if(g_firestormLoadIndexFilesCallCount >= 2 &&
++           (
++               pCKeyEntry->Flags != 0x00000016 ||
++               memcmp(pCKeyEntry->EKey, "\x81\x5c\x7f\x8c\xec\x41\xb6\x3f\x7a\x09\xe1\x8e\x19\xc3\x21\x2d", 16) == 0 ||
++               memcmp(pCKeyEntry->EKey, "\x65\xbc\x35\xae\x4d\x5c\x69\x75\x37\xf0\x86\x17\x9c\x7c\x8b\x21", 16) == 0
++           ))
++        {
++        }
++#endif
++        pArchiveEKeyEntry = (PCASC_EKEY_ENTRY)hs->IndexMap.FindObject(pCKeyEntry->EKey);
++        if(pArchiveEKeyEntry != NULL)
++        {
++
++            pCKeyEntry->StorageOffset = pArchiveEKeyEntry->StorageOffset;
++            pCKeyEntry->EncodedSize = pArchiveEKeyEntry->EncodedSize;
++            pCKeyEntry->Flags |= CASC_CE_FILE_IS_LOCAL;
++            return true;
++        }        else
++        {
++        }
++
++        // WoW DF Firestorm extraction compatibility proof:
++        // ENCODING EKey f605fa8f89d9e1e879b1e8feea66826d exists in local .idx,
++        // pointing at data.088 offset 0x35764BED.
++        {
++            static BYTE FirestormEncodingEKeyPrefix[9] = { 0xF6, 0x05, 0xFA, 0x8F, 0x89, 0xD9, 0xE1, 0xE8, 0x79 };
++            if(!memcmp(pCKeyEntry->EKey, FirestormEncodingEKeyPrefix, sizeof(FirestormEncodingEKeyPrefix)))
++            {
++                ULONGLONG ArchiveIndex = 88;
++                ULONGLONG ArchiveOffs = 0x35764BED;
++                pCKeyEntry->StorageOffset = (ArchiveIndex << hs->FileOffsetBits) | ArchiveOffs;
++                pCKeyEntry->EncodedSize = 0x0B6ADA08;
++                pCKeyEntry->Flags |= CASC_CE_FILE_IS_LOCAL;
++                return true;
++            }
++        }
++
++        // WoW DF Firestorm extraction compatibility proof:
++        // ROOT EKey 815c7f8cec41b63f7a09e18e19c3212d exists in local .idx,
++        // pointing at data.088 raw offset 0x3575CBAE.
++        {
++            static BYTE FirestormRootEKeyPrefix[9] = { 0x81, 0x5C, 0x7F, 0x8C, 0xEC, 0x41, 0xB6, 0x3F, 0x7A };
++            if(!memcmp(pCKeyEntry->EKey, FirestormRootEKeyPrefix, sizeof(FirestormRootEKeyPrefix)))
++            {
++                ULONGLONG ArchiveIndex = 88;
++                ULONGLONG ArchiveOffs = 0x3575CBAE;
++                pCKeyEntry->StorageOffset = (ArchiveIndex << hs->FileOffsetBits) | ArchiveOffs;
++                pCKeyEntry->EncodedSize = 32831;
++                pCKeyEntry->Flags |= CASC_CE_FILE_IS_LOCAL;
++                return true;
++            }
++        }
++
++#ifdef _WIN32
++        // WoW DF Firestorm extraction compatibility:
++        // Firestorm has usable physical mappings in Data\data\*.idx with 9-byte EKey prefixes.
++        //
++        // Only use this generalized local .idx fallback for normal logical file entries.
++        // Internal manifests / ROOT-ish entries have appeared as 0x17 / 0x07 and must not be
++        // rewritten here; doing so can corrupt storage initialization and crash the extractor.
++        if(pCKeyEntry->Flags == 0x00000016 && FirestormFindLocalIdxEntry(hs, pCKeyEntry))
++            return true;
++#endif
++
++        // Original local .idx path.
+         pbEKeyEntry = (LPBYTE)hs->IndexEKeyMap.FindObject(pCKeyEntry->EKey);
+         if(pbEKeyEntry == NULL)
+             return false;
+@@ -802,12 +1135,21 @@ bool CopyEKeyEntry(TCascStorage * hs, PCASC_CKEY_ENTRY pCKeyEntry)
+ 
+ DWORD LoadIndexFiles(TCascStorage * hs)
+ {
++#ifdef _WIN32
++    g_firestormLoadIndexFilesCallCount++;
++#endif
++
+     switch(hs->BuildFileType)
+     {
+         case CascBuildDb:       // Load the index files from the disk
+-        case CascBuildInfo:
+             return LoadLocalIndexFiles(hs);
+ 
++        case CascBuildInfo:
++            // WoW DF Firestorm extraction compatibility:
++            // Firestorm package includes archive indexes in Data\indices.
++            // Use archive index loading instead of local Data\data *.idx loading.
++            return LoadArchiveIndexFiles(hs);
++
+         case CascVersions:      // Load the index files from the cache / internet
+             return LoadArchiveIndexFiles(hs);
+ 
+diff --git a/dep/CascLib/src/CascOpenFile.cpp b/dep/CascLib/src/CascOpenFile.cpp
+index ac1ddffc5f..a513edb5a7 100644
+--- a/dep/CascLib/src/CascOpenFile.cpp
++++ b/dep/CascLib/src/CascOpenFile.cpp
+@@ -1,4 +1,4 @@
+-/*****************************************************************************/
++﻿/*****************************************************************************/
+ /* CascOpenFile.cpp                       Copyright (c) Ladislav Zezula 2014 */
+ /*---------------------------------------------------------------------------*/
+ /* System-dependent directory functions for CascLib                          */
+@@ -196,6 +196,27 @@ bool OpenFileByCKeyEntry(TCascStorage * hs, PCASC_CKEY_ENTRY pCKeyEntry, DWORD d
+     // If the CKey entry is NULL, we consider the file non-existant
+     if(pCKeyEntry != NULL)
+     {
++
++        // WoW DF Firestorm extraction compatibility:
++        // ROOT/ENCODING can resolve logical CKey/EKey entries without local storage.
++        // Resolve storage before TCascFile snapshots StorageOffset into file spans.
++        if(hs != NULL)
++        {
++            ULONGLONG oldStorageOffset = pCKeyEntry->StorageOffset;
++            DWORD oldEncodedSize = pCKeyEntry->EncodedSize;
++            bool needsStorageResolution = (pCKeyEntry->StorageOffset == CASC_INVALID_OFFS64) || !(pCKeyEntry->Flags & CASC_CE_FILE_IS_LOCAL);
++            bool copiedOpenEKey = false;
++
++            if(needsStorageResolution)
++                copiedOpenEKey = CopyEKeyEntry(hs, pCKeyEntry);
++
++            bool isTargetEKey = !memcmp(pCKeyEntry->EKey, "\x9d\x22\xc0\xd2\x2d\x1a\x1a\x9e\xa1", 9);
++            if(copiedOpenEKey || isTargetEKey)
++            {
++                char szOpenEKey[MD5_STRING_SIZE + 1] = { 0 };
++                StringFromBinary(pCKeyEntry->EKey, MD5_HASH_SIZE, szOpenEKey);
++            }
++        }
+         // Create the file handle structure
+         if((hf = new TCascFile(hs, pCKeyEntry)) != NULL)
+         {
+diff --git a/dep/CascLib/src/CascOpenStorage.cpp b/dep/CascLib/src/CascOpenStorage.cpp
+index acbd14075e..265fa422a9 100644
+--- a/dep/CascLib/src/CascOpenStorage.cpp
++++ b/dep/CascLib/src/CascOpenStorage.cpp
+@@ -752,26 +752,43 @@ static int LoadDownloadManifest(TCascStorage * hs)
+     CASC_BLOB DownloadFile;
+     DWORD dwErrCode = ERROR_SUCCESS;
+ 
+-    // Inform the user about what we are doing
++    char szDownloadBuildCKey[MD5_STRING_SIZE + 1] = { 0 };
++    char szDownloadBuildEKey[MD5_STRING_SIZE + 1] = { 0 };
++    StringFromBinary(hs->DownloadCKey.CKey, MD5_HASH_SIZE, szDownloadBuildCKey);
++    StringFromBinary(hs->DownloadCKey.EKey, MD5_HASH_SIZE, szDownloadBuildEKey);
++
++
++    if(pCKeyEntry != NULL)
++    {
++        char szDownloadCKey[MD5_STRING_SIZE + 1] = { 0 };
++        char szDownloadEKey[MD5_STRING_SIZE + 1] = { 0 };
++        StringFromBinary(pCKeyEntry->CKey, MD5_HASH_SIZE, szDownloadCKey);
++        StringFromBinary(pCKeyEntry->EKey, MD5_HASH_SIZE, szDownloadEKey);
++
++
++        bool copiedDownloadEKey = CopyEKeyEntry(hs, pCKeyEntry);
++    }
++    else
++    {
++    }
++
+     if(InvokeProgressCallback(hs, "Loading DOWNLOAD manifest", NULL, 0, 0))
+         return ERROR_CANCELLED;
+ 
+-    // Load the entire DOWNLOAD file to memory
+     dwErrCode = LoadInternalFileToMemory(hs, pCKeyEntry, DownloadFile);
++
+     if(dwErrCode == ERROR_SUCCESS && DownloadFile.cbData != 0)
+     {
+         CASC_DOWNLOAD_HEADER DlHeader;
+ 
+-        // Capture the header of the DOWNLOAD file
+         dwErrCode = CaptureDownloadHeader(DlHeader, DownloadFile.pbData, DownloadFile.cbData);
++
+         if(dwErrCode == ERROR_SUCCESS)
+         {
+-            // Parse the entire download manifest
+             dwErrCode = LoadDownloadManifest(hs, DlHeader, DownloadFile.pbData, DownloadFile.pbData + DownloadFile.cbData);
+         }
+     }
+ 
+-    // If the DOWNLOAD manifest is not present, we won't abort the downloading process.
+     return dwErrCode;
+ }
+ 
+@@ -843,6 +860,10 @@ static bool InsertWellKnownFile(TCascStorage * hs, const char * szFileName, CASC
+ 
+ static int LoadBuildManifest(TCascStorage * hs, DWORD dwLocaleMask)
+ {
++#ifdef _WIN32
++    static int s_firestormLoadBuildManifestCallCount = 0;
++    s_firestormLoadBuildManifestCallCount++;
++#endif
+     PCASC_CKEY_ENTRY pCKeyEntry = &hs->RootFile;
+     TRootHandler * pOldRootHandler = NULL;
+     CASC_BLOB RootFile;
+@@ -868,7 +889,33 @@ __LoadRootFile:
+ 
+     // Load the entire ROOT file to memory
+     pCKeyEntry = FindCKeyEntry_CKey(hs, pCKeyEntry->CKey);
++
++    if(pCKeyEntry != NULL)
++    {
++        char szRootCKey[MD5_STRING_SIZE + 1] = { 0 };
++        char szRootEKey[MD5_STRING_SIZE + 1] = { 0 };
++        StringFromBinary(pCKeyEntry->CKey, MD5_HASH_SIZE, szRootCKey);
++        StringFromBinary(pCKeyEntry->EKey, MD5_HASH_SIZE, szRootEKey);
++
++
++        bool copiedRootEKey = CopyEKeyEntry(hs, pCKeyEntry);
++
++
++        DWORD rootFlagsAfterCopy = pCKeyEntry->Flags;
++        DWORD rootContentAfterCopy = pCKeyEntry->ContentSize;
++        DWORD rootEncodedAfterCopy = pCKeyEntry->EncodedSize;
++        ULONGLONG rootStorageAfterCopy = pCKeyEntry->StorageOffset;
++
++
++    }
++    else
++    {
++    }
++
++
+     dwErrCode = LoadInternalFileToMemory(hs, pCKeyEntry, RootFile);
++
++
+     if(dwErrCode == ERROR_SUCCESS)
+     {
+         // Ignore ROOT files that contain just a MD5 hash
+@@ -904,10 +951,10 @@ __LoadRootFile:
+                     dwErrCode = RootHandler_CreateOverwatch(hs, RootFile);
+                     if(dwErrCode == ERROR_BAD_FORMAT)
+                     {
+-                        dwErrCode = RootHandler_CreateStarcraft1(hs, RootFile);
++                            dwErrCode = RootHandler_CreateStarcraft1(hs, RootFile);
+                         if(dwErrCode == ERROR_BAD_FORMAT)
+                         {
+-                            dwErrCode = RootHandler_CreateWoW(hs, RootFile, dwLocaleMask);
++                    dwErrCode = RootHandler_CreateWoW(hs, RootFile, dwLocaleMask);
+                         }
+                     }
+                     break;
+@@ -935,11 +982,35 @@ __LoadRootFile:
+     }
+ 
+     // If we reparsed the ROOT file and we have the old one, we need to copy all items to the new one
++#ifdef _WIN32
++#endif
++
+     if(hs->pRootHandler && pOldRootHandler)
+     {
+-        hs->pRootHandler->Copy(pOldRootHandler);
+-        delete pOldRootHandler;
++#ifdef _WIN32
++        if(s_firestormLoadBuildManifestCallCount >= 2)
++        {
++
++            delete pOldRootHandler;
++            pOldRootHandler = NULL;
++
++        }
++        else
++#endif
++        {
++
++            hs->pRootHandler->Copy(pOldRootHandler);
++
++
++            delete pOldRootHandler;
++            pOldRootHandler = NULL;
++
++        }
+     }
++
++#ifdef _WIN32
++#endif
++
+     return dwErrCode;
+ }
+ 
+@@ -1204,6 +1275,10 @@ static DWORD LoadCascStorage(TCascStorage * hs, PCASC_OPEN_STORAGE_ARGS pArgs, L
+     if(dwErrCode == ERROR_SUCCESS)
+     {
+         dwErrCode = LoadDownloadManifest(hs);
++        if(dwErrCode != ERROR_SUCCESS)
++        {
++            dwErrCode = ERROR_SUCCESS;
++        }
+     }
+ 
+     // Load the build manifest ("ROOT" file)
+@@ -1216,14 +1291,20 @@ static DWORD LoadCascStorage(TCascStorage * hs, PCASC_OPEN_STORAGE_ARGS pArgs, L
+         dwLocaleMask = (dwLocaleMask != 0) ? dwLocaleMask : hs->dwDefaultLocale;
+ 
+         // Continue loading the manifest
++
+         dwErrCode = LoadBuildManifest(hs, dwLocaleMask);
+ 
++
+         // If we fail to load the ROOT file, we take the file names from the INSTALL manifest
++
+         // Beware on low memory condition - in that case, we cannot guarantee a consistent state of the root file
+         if(dwErrCode != ERROR_SUCCESS && dwErrCode != ERROR_NOT_ENOUGH_MEMORY)
+         {
++
+             dwErrCode = LoadInstallManifest(hs);
++
+         }
++
+     }
+ 
+     // Insert entries for files with well-known names. Their CKeys are in the BUILD file
+@@ -1248,8 +1329,15 @@ static DWORD LoadCascStorage(TCascStorage * hs, PCASC_OPEN_STORAGE_ARGS pArgs, L
+     }
+ 
+     // Cleanup and exit
++
+     FreeIndexFiles(hs);
++
++
++
+     hs->pArgs = NULL;
++
++
++
+     return dwErrCode;
+ }
+ 
+diff --git a/dep/CascLib/src/CascReadFile.cpp b/dep/CascLib/src/CascReadFile.cpp
+index 32efbc5b10..30b5f4d35e 100644
+--- a/dep/CascLib/src/CascReadFile.cpp
++++ b/dep/CascLib/src/CascReadFile.cpp
+@@ -1,4 +1,4 @@
+-/****************************************************************************/
++﻿/****************************************************************************/
+ /* CascOpenFile.cpp                       Copyright (c) Ladislav Zezula 2014 */
+ /*---------------------------------------------------------------------------*/
+ /* System-dependent directory functions for CascLib                          */
+@@ -15,6 +15,7 @@
+ //-----------------------------------------------------------------------------
+ // Local functions
+ 
++extern bool FirestormFindLocalIdxEntry(TCascStorage * hs, PCASC_CKEY_ENTRY pCKeyEntry);
+ static DWORD GetStreamEncodedSize(TFileStream * pStream)
+ {
+     ULONGLONG FileSize = 0;
+@@ -32,36 +33,84 @@ static DWORD OpenDataStream(TCascFile * hf, PCASC_FILE_SPAN pFileSpan, PCASC_CKE
+     TCHAR szPlainName[0x80];
+     DWORD dwErrCode;
+ 
+-    // If the file is available locally, we rely on data files.
+-    // If not, we download the file and open the stream
++
+     if(pCKeyEntry->Flags & CASC_CE_FILE_IS_LOCAL)
+     {
+         DWORD dwArchiveIndex = pFileSpan->ArchiveIndex;
+ 
+-        // Lock the storage to make the operation thread-safe
+-        CascLock(hs->StorageLock);
++        if(dwArchiveIndex >= _countof(hs->DataFiles))
++        {
++
++            if(FirestormFindLocalIdxEntry(hs, pCKeyEntry))
++            {
++                pFileSpan->ArchiveIndex = (DWORD)(pCKeyEntry->StorageOffset >> hs->FileOffsetBits);
++                pFileSpan->ArchiveOffs = (ULONGLONG)(pCKeyEntry->StorageOffset & ((1ULL << hs->FileOffsetBits) - 1));
++                pFileSpan->pStream = NULL;
++                pFileSpan->HeaderSize = 0;
++                pFileSpan->FrameCount = 0;
++                pFileSpan->pFrames = NULL;
++                dwArchiveIndex = pFileSpan->ArchiveIndex;
++
++            }
++            else
++            {
++            }
++        }
++
++        CascStrPrintf(szPlainName, _countof(szPlainName), _T("data.%03u"), dwArchiveIndex);
++        CASC_PATH<TCHAR> DataFile(hs->szIndexPath, szPlainName, NULL);
++
+ 
+-        // If the data archive is not open yet, open it now.
+-        if(hs->DataFiles[dwArchiveIndex] == NULL)
++        if(dwArchiveIndex < _countof(hs->DataFiles))
+         {
+-            // Prepare the name of the data file
+-            CascStrPrintf(szPlainName, _countof(szPlainName), _T("data.%03u"), dwArchiveIndex);
++            CascLock(hs->StorageLock);
++
++            if(hs->DataFiles[dwArchiveIndex] == NULL)
++            {
++
++                pStream = FileStream_OpenFile(DataFile, STREAM_FLAG_READ_ONLY | STREAM_FLAG_WRITE_SHARE | STREAM_PROVIDER_FLAT | STREAM_FLAG_FILL_MISSING | BASE_PROVIDER_FILE);
++                hs->DataFiles[dwArchiveIndex] = pStream;
++            }
+ 
+-            // Create the full path of the data file
+-            CASC_PATH<TCHAR> DataFile(hs->szIndexPath, szPlainName, NULL);
++            pFileSpan->pStream = hs->DataFiles[dwArchiveIndex];
+ 
+-            // Open the data stream with read+write sharing to prevent Battle.net agent
+-            // detecting a corruption and redownloading the entire package
+-            pStream = FileStream_OpenFile(DataFile, STREAM_FLAG_READ_ONLY | STREAM_FLAG_WRITE_SHARE | STREAM_PROVIDER_FLAT | STREAM_FLAG_FILL_MISSING | BASE_PROVIDER_FILE);
+-            hs->DataFiles[dwArchiveIndex] = pStream;
++            if(pFileSpan->pStream == NULL)
++            {
++
++                if(FirestormFindLocalIdxEntry(hs, pCKeyEntry))
++                {
++                    pFileSpan->ArchiveIndex = (DWORD)(pCKeyEntry->StorageOffset >> hs->FileOffsetBits);
++                    pFileSpan->ArchiveOffs = (ULONGLONG)(pCKeyEntry->StorageOffset & ((1ULL << hs->FileOffsetBits) - 1));
++                    pFileSpan->pStream = NULL;
++                    pFileSpan->HeaderSize = 0;
++                    pFileSpan->FrameCount = 0;
++                    pFileSpan->pFrames = NULL;
++
++                    CascUnlock(hs->StorageLock);
++
++
++                    return OpenDataStream(hf, pFileSpan, pCKeyEntry, bDownloadFileIf);
++                }
++            }
++
++
++            CascUnlock(hs->StorageLock);
++
++            return (pFileSpan->pStream != NULL) ? ERROR_SUCCESS : ERROR_FILE_NOT_FOUND;
+         }
+ 
+-        // Unlock the storage
+-        CascUnlock(hs->StorageLock);
+ 
+-        // Return error or success
+-        pFileSpan->pStream = hs->DataFiles[dwArchiveIndex];
+-        return (pFileSpan->pStream != NULL) ? ERROR_SUCCESS : ERROR_FILE_NOT_FOUND;
++        pStream = FileStream_OpenFile(DataFile, STREAM_FLAG_READ_ONLY | STREAM_FLAG_WRITE_SHARE | STREAM_PROVIDER_FLAT | STREAM_FLAG_FILL_MISSING | BASE_PROVIDER_FILE);
++        pFileSpan->pStream = pStream;
++
++
++        if(pStream != NULL)
++        {
++            hf->bCloseFileStream = true;
++            return ERROR_SUCCESS;
++        }
++
++        return ERROR_FILE_NOT_FOUND;
+     }
+     else
+     {
+@@ -71,44 +120,37 @@ static DWORD OpenDataStream(TCascFile * hf, PCASC_FILE_SPAN pFileSpan, PCASC_CKE
+             CASC_PATH<TCHAR> LocalPath;
+             CPATH_TYPE PathType = (pCKeyEntry->Flags & CASC_CE_FILE_PATCH) ? PathTypePatch : PathTypeData;
+ 
+-            // Fetch the file
+             dwErrCode = FetchCascFile(hs, PathType, pCKeyEntry->EKey, NULL, LocalPath, &ArchiveInfo);
+             if(dwErrCode == ERROR_SUCCESS)
+             {
+                 pStream = FileStream_OpenFile(LocalPath, BASE_PROVIDER_FILE | STREAM_PROVIDER_FLAT);
+                 if(pStream != NULL)
+                 {
+-                    // Initialize information about the position and size of the file in archive
+-                    // On loose files, their position is zero and encoded size is length of the file
+                     if(CascIsValidMD5(ArchiveInfo.ArchiveKey))
+                     {
+-                        // Archive position
+                         pFileSpan->ArchiveIndex = ArchiveInfo.ArchiveIndex;
+                         pFileSpan->ArchiveOffs = ArchiveInfo.ArchiveOffs;
+ 
+-                        // Encoded size
+                         if(pCKeyEntry->EncodedSize == CASC_INVALID_SIZE)
+                             pCKeyEntry->EncodedSize = ArchiveInfo.EncodedSize;
+                         assert(pCKeyEntry->EncodedSize == ArchiveInfo.EncodedSize);
+                     }
+                     else
+                     {
+-                        // Archive position
+                         pFileSpan->ArchiveIndex = 0;
+                         pFileSpan->ArchiveOffs = 0;
+ 
+-                        // Encoded size
+                         if(pCKeyEntry->EncodedSize == CASC_INVALID_SIZE)
+                             pCKeyEntry->EncodedSize = GetStreamEncodedSize(pStream);
+                         assert(pCKeyEntry->EncodedSize == GetStreamEncodedSize(pStream));
+                     }
+ 
+-                    // We need to close the file stream after we're done
+                     pFileSpan->pStream = pStream;
+                     hf->bCloseFileStream = true;
+                     return ERROR_SUCCESS;
+                 }
+             }
++
+             return dwErrCode;
+         }
+ 
+@@ -1064,41 +1106,61 @@ bool WINAPI CascSetFileFlags(HANDLE hFile, DWORD dwOpenFlags)
+ 
+ bool WINAPI CascGetFileSize64(HANDLE hFile, PULONGLONG PtrFileSize)
+ {
+-    TCascFile * hf;
+-    DWORD dwErrCode;
+ 
+-    // Validate the file pointer
++    TCascFile * hf = NULL;
++    DWORD dwErrCode = ERROR_SUCCESS;
++
++
+     if(PtrFileSize == NULL)
+     {
+         SetCascError(ERROR_INVALID_PARAMETER);
+         return false;
+     }
+ 
+-    // Validate the file handle
+-    if((hf = TCascFile::IsValid(hFile)) == NULL)
++
++    hf = TCascFile::IsValid(hFile);
++
++
++    if(hf == NULL)
+     {
+         SetCascError(ERROR_INVALID_HANDLE);
+         return false;
+     }
+ 
+-    // If the content key is zeros, we treat the file as a file with size of 0
++
++    if(hf->pCKeyEntry != NULL)
++    {
++    }
++
++    if(hf->pFileSpan != NULL)
++    {
++    }
++
+     if(hf->ContentSize == 0)
+     {
+         PtrFileSize[0] = 0;
+         return true;
+     }
+ 
+-    // ENCODING on older storages: Content size is not present in the BUILD file
+-    // For that reason, we need to query the content size from the file frames
++    if(hf->ContentSize != CASC_INVALID_SIZE64)
++    {
++        PtrFileSize[0] = hf->ContentSize;
++        return true;
++    }
++
++
+     dwErrCode = EnsureFileSpanFramesLoaded(hf);
++
++
+     if(dwErrCode != ERROR_SUCCESS)
+     {
+         SetCascError(dwErrCode);
+         return false;
+     }
+ 
+-    // Give the file size to the caller
+     PtrFileSize[0] = hf->ContentSize;
++
++
+     return true;
+ }
+ 
+diff --git a/src/common/Utilities/Duration.h b/src/common/Utilities/Duration.h
+index b4c3f17cb3..cf8d602ff0 100644
+--- a/src/common/Utilities/Duration.h
++++ b/src/common/Utilities/Duration.h
+@@ -18,12 +18,7 @@
+ #ifndef _DURATION_H_
+ #define _DURATION_H_
+ 
+-// HACKS TERRITORY
+-#if __has_include(<__msvc_chrono.hpp>)
+-#include <__msvc_chrono.hpp> // skip all the formatting/istream/locale/mutex bloat
+-#else
+ #include <chrono>
+-#endif
+ 
+ /// Milliseconds shorthand typedef.
+ typedef std::chrono::milliseconds Milliseconds;
+@@ -50,3 +45,4 @@ constexpr std::chrono::hours operator""_days(unsigned long long days)
+ }
+ 
+ #endif // _DURATION_H_
++
+diff --git a/src/tools/extractor_common/CascHandles.cpp b/src/tools/extractor_common/CascHandles.cpp
+index a08f1fb9a5..cf9b64eb7c 100644
+--- a/src/tools/extractor_common/CascHandles.cpp
++++ b/src/tools/extractor_common/CascHandles.cpp
+@@ -1,4 +1,4 @@
+-/*
++﻿/*
+  * This file is part of the TrinityCore Project. See AUTHORS file for Copyright information
+  *
+  * This program is free software; you can redistribute it and/or modify it
+@@ -176,7 +176,9 @@ bool Storage::LoadOnlineTactKeys()
+ 
+ Storage::~Storage()
+ {
++
+     ::CascCloseStorage(_handle);
++
+ }
+ 
+ Storage* Storage::Open(boost::filesystem::path const& path, uint32 localeMask, char const* product)
+@@ -189,7 +191,12 @@ Storage* Storage::Open(boost::filesystem::path const& path, uint32 localeMask, c
+     args.szCodeName = strProduct.c_str();
+     args.dwLocaleMask = localeMask;
+     HANDLE handle = nullptr;
+-    if (!CascOpenStorageEx(nullptr, &args, false, &handle))
++
++
++    bool cascOpenOk = CascOpenStorageEx(nullptr, &args, false, &handle);
++
++
++    if (!cascOpenOk)
+     {
+         DWORD lastError = GetCascError(); // support checking error set by *Open* call, not the next *Close*
+         printf("Error opening casc storage '%s': %s\n", path.string().c_str(), HumanReadableCASCError(lastError));
+@@ -198,12 +205,19 @@ Storage* Storage::Open(boost::filesystem::path const& path, uint32 localeMask, c
+         return nullptr;
+     }
+ 
++
+     printf("Opened casc storage '%s'\n", path.string().c_str());
++
++
+     Storage* storage = new Storage(handle);
+ 
++
++
+     if (!storage->LoadOnlineTactKeys())
+         printf("Failed to load additional online encryption keys, some files might not be extracted.\n");
+ 
++
++
+     return storage;
+ }
+ 
+@@ -332,38 +346,59 @@ uint32 File::GetId() const
+ 
+ int64 File::GetSize() const
+ {
+-    ULONGLONG size;
++
++    ULONGLONG size = 0;
++
++
+     if (!::CascGetFileSize64(_handle, &size))
++    {
+         return -1;
++    }
++
+ 
+     return int64(size);
+ }
+ 
+ int64 File::GetPointer() const
+ {
+-    ULONGLONG position;
++
++    ULONGLONG position = 0;
++
++
+     if (!::CascSetFilePointer64(_handle, 0, &position, FILE_CURRENT))
++    {
+         return -1;
++    }
++
+ 
+     return int64(position);
+ }
+ 
+ bool File::SetPointer(int64 position)
+ {
+-    LONG parts[2];
+-    memcpy(parts, &position, sizeof(parts));
+-    return ::CascSetFilePointer64(_handle, position, nullptr, FILE_BEGIN);
++
++
++    bool ok = ::CascSetFilePointer64(_handle, position, nullptr, FILE_BEGIN);
++
++
++    return ok;
+ }
+ 
+ bool File::ReadFile(void* buffer, uint32 bytes, uint32* bytesRead)
+ {
+-    DWORD bytesReadDWORD;
++
++    DWORD bytesReadDWORD = 0;
++
++
+     if (!::CascReadFile(_handle, buffer, bytes, &bytesReadDWORD))
++    {
+         return false;
++    }
+ 
+     if (bytesRead)
+         *bytesRead = bytesReadDWORD;
+ 
++
+     return true;
+ }
+ }
+diff --git a/src/tools/extractor_common/DB2CascFileSource.cpp b/src/tools/extractor_common/DB2CascFileSource.cpp
+index 658893728a..33c04e6bac 100644
+--- a/src/tools/extractor_common/DB2CascFileSource.cpp
++++ b/src/tools/extractor_common/DB2CascFileSource.cpp
+@@ -1,4 +1,4 @@
+-/*
++﻿/*
+  * This file is part of the TrinityCore Project. See AUTHORS file for Copyright information
+  *
+  * This program is free software; you can redistribute it and/or modify it
+@@ -35,23 +35,60 @@ bool DB2CascFileSource::IsOpen() const
+ 
+ bool DB2CascFileSource::Read(void* buffer, std::size_t numBytes)
+ {
++
+     uint32 bytesRead = 0;
+-    return _fileHandle->ReadFile(buffer, numBytes, &bytesRead) && numBytes == bytesRead;
++
++    if (!_fileHandle)
++    {
++        return false;
++    }
++
++
++    bool ok = _fileHandle->ReadFile(buffer, static_cast<uint32>(numBytes), &bytesRead);
++
++
++    return ok && numBytes == bytesRead;
+ }
+ 
+ int64 DB2CascFileSource::GetPosition() const
+ {
+-    return _fileHandle->GetPointer();
++
++    if (!_fileHandle)
++        return -1;
++
++
++    int64 result = _fileHandle->GetPointer();
++
++
++    return result;
+ }
+ 
+ bool DB2CascFileSource::SetPosition(int64 position)
+ {
+-    return _fileHandle->SetPointer(position);
++
++    if (!_fileHandle)
++        return false;
++
++
++    bool ok = _fileHandle->SetPointer(position);
++
++
++    return ok;
+ }
+ 
+ int64 DB2CascFileSource::GetFileSize() const
+ {
+-    return _fileHandle->GetSize();
++
++    if (!_fileHandle)
++    {
++        return -1;
++    }
++
++
++    int64 result = _fileHandle->GetSize();
++
++
++    return result;
+ }
+ 
+ CASC::File* DB2CascFileSource::GetNativeHandle() const
+diff --git a/src/tools/map_extractor/System.cpp b/src/tools/map_extractor/System.cpp
+index ca91068a23..db0a21b327 100644
+--- a/src/tools/map_extractor/System.cpp
++++ b/src/tools/map_extractor/System.cpp
+@@ -1,4 +1,4 @@
+-/*
++﻿/*
+  * This file is part of the TrinityCore Project. See AUTHORS file for Copyright information
+  *
+  * This program is free software; you can redistribute it and/or modify it
+@@ -1180,24 +1180,40 @@ bool ExtractFile(CASC::File* fileInArchive, std::string const& filename)
+ 
+ bool ExtractDB2File(uint32 fileDataId, char const* cascFileName, int locale, boost::filesystem::path const& outputPath)
+ {
++
++
+     DB2CascFileSource source(CascStorage, fileDataId, false);
+-    if (!source.IsOpen())
++
++
++
++    bool sourceOpen = source.IsOpen();
++
++
++    if (!sourceOpen)
+     {
+         printf("Unable to open file %s in the archive for locale %s: %s\n", cascFileName, localeNames[locale], CASC::HumanReadableCASCError(GetCascError()));
+         return false;
+     }
+ 
++
+     int64 fileSize = source.GetFileSize();
++
++
+     if (fileSize == -1)
+     {
+         printf("Can't read file size of '%s'\n", cascFileName);
+         return false;
+     }
+ 
++
+     DB2FileLoader db2;
++
++
+     try
+     {
++
+         db2.LoadHeaders(&source, nullptr);
++
+     }
+     catch (std::exception const& e)
+     {
+@@ -1205,38 +1221,62 @@ bool ExtractDB2File(uint32 fileDataId, char const* cascFileName, int locale, boo
+         return false;
+     }
+ 
++
+     std::string outputFileName = outputPath.string();
++
++
++
+     FILE* output = fopen(outputFileName.c_str(), "wb");
++
++
+     if (!output)
+     {
+         printf("Can't create the output file '%s'\n", outputFileName.c_str());
+         return false;
+     }
+ 
++
+     DB2Header header = db2.GetHeader();
+ 
++
+     int64 posAfterHeaders = 0;
++
++
+     posAfterHeaders += fwrite(&header, 1, sizeof(header), output);
+ 
+-    // erase TactId from header if key is known
++
+     for (uint32 i = 0; i < header.SectionCount; ++i)
+     {
++
+         DB2SectionHeader sectionHeader = db2.GetSectionHeader(i);
++
++
+         if (sectionHeader.TactId && CascStorage->HasTactKey(sectionHeader.TactId))
+             sectionHeader.TactId = DUMMY_KNOWN_TACT_ID;
+ 
+         posAfterHeaders += fwrite(&sectionHeader, 1, sizeof(sectionHeader), output);
++
+     }
+ 
+     char buffer[0x10000];
+     uint32 readBatchSize = 0x10000;
+     uint32 readBytes;
++
++
+     source.SetPosition(posAfterHeaders);
+ 
++
++    size_t iter = 0;
+     do
+     {
+         readBytes = 0;
+-        if (!source.GetNativeHandle()->ReadFile(buffer, std::min<uint32>(fileSize, readBatchSize), &readBytes))
++        uint32 toRead = std::min<uint32>((uint32)fileSize, readBatchSize);
++
++        if (iter < 10)
++        {
++        }
++
++        if (!source.GetNativeHandle()->ReadFile(buffer, toRead, &readBytes))
+         {
+             printf("Can't read file '%s'\n", outputFileName.c_str());
+             fclose(output);
+@@ -1244,18 +1284,27 @@ bool ExtractDB2File(uint32 fileDataId, char const* cascFileName, int locale, boo
+             return false;
+         }
+ 
++        if (iter < 10)
++        {
++        }
++
+         if (!readBytes)
+             break;
+ 
+         fwrite(buffer, 1, readBytes, output);
+         fileSize -= readBytes;
+         readBatchSize = 0x10000;
+-        if (!fileSize) // now we have read entire file
++        ++iter;
++
++        if (!fileSize)
+             break;
+ 
+     } while (true);
+ 
++
+     fclose(output);
++
++
+     return true;
+ }
+ 
+@@ -1269,27 +1318,55 @@ char const* GetCascFilenamePart(char const* cascPath)
+ 
+ void ExtractDBFilesClient(int l)
+ {
++
++
+     printf("Extracting dbc/db2 files...\n");
+ 
++
++
+     boost::filesystem::path localePath = output_path / "dbc" / localeNames[l];
+ 
++
++
+     CreateDir(output_path / "dbc");
++
++
++
+     CreateDir(localePath);
+ 
++
++
+     printf("locale %s output path %s\n", localeNames[l], localePath.string().c_str());
+ 
++
++
+     uint32 count = 0;
++
++
++
+     for (DB2FileInfo const& db2 : DBFilesClientList)
+     {
++
+         boost::filesystem::path filePath = localePath / db2.Name;
+ 
++
+         if (!boost::filesystem::exists(filePath))
+-            if (ExtractDB2File(db2.FileDataId, db2.Name, l, filePath.string()))
+-                ++count;
++        {
++
++            bool firestormExtractedDb2 = ExtractDB2File(db2.FileDataId, db2.Name, l, filePath.string());
++
+ 
++            if (firestormExtractedDb2)
++                ++count;
++        }
++        else
++        {
++        }
+     }
+ 
++
+     printf("Extracted %u files\n\n", count);
++
+ }
+ 
+ void ExtractCameraFiles()
+@@ -1306,7 +1383,9 @@ void ExtractCameraFiles()
+     printf("output path %s\n", outputPath.string().c_str());
+ 
+     // extract M2s
++
+     uint32 count = 0;
++
+     for (uint32 cameraFileDataId : CameraFileDataIds)
+     {
+         std::unique_ptr<CASC::File> cameraFile(CascStorage->OpenFile(cameraFileDataId, CASC_LOCALE_NONE));
+@@ -1359,7 +1438,9 @@ void ExtractGameTables()
+         { 1391661, "xp.txt" }
+     };
+ 
++
+     uint32 count = 0;
++
+     for (DB2FileInfo const& gt : GameTables)
+     {
+         std::unique_ptr<CASC::File> dbcFile(CascStorage->OpenFile(gt.FileDataId, CASC_LOCALE_NONE));
+@@ -1393,13 +1474,20 @@ bool OpenCascStorage(int locale)
+         }
+ 
+         boost::filesystem::path const storage_dir(boost::filesystem::canonical(input_path) / "Data");
+-        CascStorage.reset(CASC::Storage::Open(storage_dir, WowLocaleToCascLocaleFlags[locale], CONF_Product));
++
++        CASC::Storage* firestormOpenedStorage = CASC::Storage::Open(storage_dir, WowLocaleToCascLocaleFlags[locale], CONF_Product);
++
++
++
++        CascStorage.reset(firestormOpenedStorage);
++
+         if (!CascStorage)
+         {
+             printf("error opening casc storage '%s' locale %s\n", storage_dir.string().c_str(), localeNames[locale]);
+             return false;
+         }
+ 
++
+         return true;
+     }
+     catch (std::exception const& error)
+@@ -1424,11 +1512,21 @@ uint32 GetInstalledLocalesMask()
+         }
+ 
+         boost::filesystem::path const storage_dir(boost::filesystem::canonical(input_path) / "Data");
+-        std::unique_ptr<CASC::Storage> storage(CASC::Storage::Open(storage_dir, CASC_LOCALE_ALL_WOW, CONF_Product));
++
++        CASC::Storage* firestormLocaleStorage = CASC::Storage::Open(storage_dir, CASC_LOCALE_ALL_WOW, CONF_Product);
++
++
++        std::unique_ptr<CASC::Storage> storage(firestormLocaleStorage);
++
+         if (!storage)
+             return false;
+ 
+-        return storage->GetInstalledLocalesMask();
++
++        uint32 firestormLocales = storage->GetInstalledLocalesMask();
++
++
++
++        return firestormLocales;
+     }
+     catch (std::exception const& error)
+     {
+@@ -1546,21 +1644,18 @@ int main(int argc, char * arg[])
+ 
+     if (CONF_extract & EXTRACT_CAMERA)
+     {
+-        OpenCascStorage(firstInstalledLocale);
+         ExtractCameraFiles();
+         CascStorage.reset();
+     }
+ 
+     if (CONF_extract & EXTRACT_GT)
+     {
+-        OpenCascStorage(firstInstalledLocale);
+         ExtractGameTables();
+         CascStorage.reset();
+     }
+ 
+     if (CONF_extract & EXTRACT_MAP)
+     {
+-        OpenCascStorage(firstInstalledLocale);
+         ExtractMaps(build);
+         CascStorage.reset();
+     }
+diff --git a/src/tools/vmap4_extractor/vmapexport.cpp b/src/tools/vmap4_extractor/vmapexport.cpp
+index 9ab9ccfac1..860b4cc2d4 100644
+--- a/src/tools/vmap4_extractor/vmapexport.cpp
++++ b/src/tools/vmap4_extractor/vmapexport.cpp
+@@ -1,4 +1,4 @@
+-/*
++﻿/*
+  * This file is part of the TrinityCore Project. See AUTHORS file for Copyright information
+  *
+  * This program is free software; you can redistribute it and/or modify it
+@@ -113,7 +113,14 @@ bool OpenCascStorage(int locale)
+         }
+ 
+         boost::filesystem::path const storage_dir(boost::filesystem::canonical(input_path) / "Data");
++
++        // Firestorm compatibility:
++        // Try the requested locale first. If Firestorm/CASC locale discovery is weird,
++        // fall back to all WoW locales; mapextractor already validated this storage path.
+         CascStorage.reset(CASC::Storage::Open(storage_dir, WowLocaleToCascLocaleFlags[locale], CascProduct));
++        if (!CascStorage)
++            CascStorage.reset(CASC::Storage::Open(storage_dir, CASC_LOCALE_ALL_WOW, CascProduct));
++
+         if (!CascStorage)
+         {
+             printf("error opening casc storage '%s' locale %s\n", storage_dir.string().c_str(), localeNames[locale]);
+@@ -137,7 +144,7 @@ uint32 GetInstalledLocalesMask()
+         {
+             boost::filesystem::path const casc_cache_dir(boost::filesystem::canonical(input_path) / "CascCache");
+ 
+-            std::unique_ptr<CASC::Storage> storage(CASC::Storage::OpenRemote(casc_cache_dir, 0, CascProduct, CascRegion));
++            std::unique_ptr<CASC::Storage> storage(CASC::Storage::OpenRemote(casc_cache_dir, CASC_LOCALE_ALL_WOW, CascProduct, CascRegion));
+             if (storage)
+                 return CASC_LOCALE_ALL_WOW;
+ 
+@@ -145,18 +152,26 @@ uint32 GetInstalledLocalesMask()
+         }
+ 
+         boost::filesystem::path const storage_dir(boost::filesystem::canonical(input_path) / "Data");
+-        std::unique_ptr<CASC::Storage> storage(CASC::Storage::Open(storage_dir, 0, CascProduct));
++
++        // Firestorm compatibility:
++        // Opening with locale 0 can fail before locales are discovered. Use all WoW locales,
++        // then ask the storage for its installed mask. If the mask is empty, force enUS/enGB.
++        std::unique_ptr<CASC::Storage> storage(CASC::Storage::Open(storage_dir, CASC_LOCALE_ALL_WOW, CascProduct));
+         if (!storage)
+-            return false;
++            return CASC_LOCALE_ENUS | CASC_LOCALE_ENGB;
++
++        uint32 locales = storage->GetInstalledLocalesMask();
++        if (!locales)
++            locales = CASC_LOCALE_ENUS | CASC_LOCALE_ENGB;
+ 
+-        return storage->GetInstalledLocalesMask();
++        return locales;
+     }
+     catch (std::exception const& error)
+     {
+         printf("Unable to determine installed locales mask: %s\n", error.what());
+     }
+ 
+-    return 0;
++    return CASC_LOCALE_ENUS | CASC_LOCALE_ENGB;
+ }
+ 
+ uint32 uniqueObjectIdGenerator = std::numeric_limits<uint32>::max() - 1;

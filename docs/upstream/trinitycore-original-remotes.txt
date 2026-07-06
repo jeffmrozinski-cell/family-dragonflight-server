@@ -1,0 +1,2 @@
+origin	https://github.com/TrinityCore/TrinityCore.git (fetch)
+origin	https://github.com/TrinityCore/TrinityCore.git (push)

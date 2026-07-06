@@ -90,3 +90,7 @@ Build*/
 server/TrinityCore/tickets/
 server/TrinityCore/**/*.bak-wowdf-*
 server/TrinityCore/**/*.bak
+
+# ===== Local root SQL / DB scratch artifacts =====
+/*.sql
+/db-backups/

@@ -28,3 +28,30 @@ Each directory summary should include:
 - Search terms
 - Open questions
 - Explored/unexplored status
+
+
+# AI Documentation Routing
+
+## Purpose
+
+This folder is the AI routing layer for the family Dragonflight server project.
+
+The goal is not to summarize the entire codebase. The goal is to create durable trails that help future AI sessions answer project questions without rediscovering the source tree from scratch.
+
+## Current Trail
+
+- `server/TrinityCore/summary.md` â€” TrinityCore routing entrypoint.
+- `server/TrinityCore/src/summary.md` â€” source tree routing.
+- `server/TrinityCore/src/server/game/summary.md` â€” gameplay server routing.
+
+## First Routing Test
+
+Question:
+
+```text
+Why do units reset, evade, or return home too aggressively during local Dragonflight gameplay?
+```
+
+Current answer:
+
+Start with the creature evade/reset stack, then the movement/pathing stack, then the Exile's Reach zone script because the observed issue happened there.

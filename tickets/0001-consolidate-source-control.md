@@ -21,37 +21,39 @@ The nested TrinityCore repo currently contains local source modifications, inclu
 
 ## Acceptance Criteria
 
-- [ ] `WoW Server Dragonflight` is initialized as the Git repo root.
-- [ ] GitHub remote is set to `https://github.com/jmrozi1/family-dragonflight-server`.
-- [ ] Existing nested `server/TrinityCore/.git` is preserved or renamed before removal.
-- [ ] Current TrinityCore local state is captured under `docs/upstream/`:
-  - [ ] current status
-  - [ ] diff stat
-  - [ ] binary-safe patch file
-  - [ ] base branch
-  - [ ] base commit
-  - [ ] original remotes
-- [ ] `.gitignore` prevents accidental commit of:
-  - [ ] client files and archives
-  - [ ] runtime/build artifacts
-  - [ ] maps/vmaps/mmaps/generated game data
-  - [ ] logs
-  - [ ] playtest raw captures
-  - [ ] local secrets/configs
-  - [ ] renamed nested `.git.old-trinitycore`
-- [ ] Core project folders exist:
-  - [ ] `tickets/`
-  - [ ] `docs/`
-  - [ ] `ai-docs/`
-  - [ ] `ops/`
-  - [ ] `tools/`
-  - [ ] `sql/`
-  - [ ] `playtest/`
-  - [ ] `local-artifacts/` ignored by Git
-- [ ] `project-summary.md` exists and describes the current known working state.
-- [ ] `docs/client-archive.md` documents the private client archive strategy.
-- [ ] Initial commit is created only after reviewing `git status` to confirm no large/generated/client artifacts are staged.
-- [ ] Initial push to GitHub succeeds.
+## Acceptance Criteria
+
+- [x] `WoW Server Dragonflight` is initialized as the Git repo root.
+- [x] GitHub remote is set to `https://github.com/jmrozi1/family-dragonflight-server`.
+- [x] Existing nested `server/TrinityCore/.git` is preserved or renamed before removal.
+- [x] Current TrinityCore local state is captured under `docs/upstream/`:
+  - [x] current status
+  - [x] diff stat
+  - [x] binary-safe patch file
+  - [x] base branch
+  - [x] base commit
+  - [x] original remotes
+- [x] `.gitignore` prevents accidental commit of:
+  - [x] client files and archives
+  - [x] runtime/build artifacts
+  - [x] maps/vmaps/mmaps/generated game data
+  - [x] logs
+  - [x] playtest raw captures
+  - [x] local secrets/configs
+  - [x] renamed nested `.git.old-trinitycore`
+- [x] Core project folders exist:
+  - [x] `tickets/`
+  - [x] `docs/`
+  - [x] `ai-docs/`
+  - [x] `ops/`
+  - [x] `tools/`
+  - [x] `sql/`
+  - [x] `playtest/`
+  - [x] `local-artifacts/` ignored by Git
+- [x] `project-summary.md` exists and describes the current known working state.
+- [x] `docs/client-archive.md` documents the private client archive strategy.
+- [x] Initial commit is created only after reviewing `git status` to confirm no large/generated/client artifacts are staged.
+- [x] Initial push to GitHub succeeds.
 
 ## Notes
 
@@ -76,7 +78,14 @@ Known local DB mutation:
 realmlist.Region = 2
 ```
 
-## Follow-up Tickets
+## Completion Notes
 
-- 0002 — Establish AI documentation routing.
-- 0003 — Build playtest observability pipeline.
+Completed and pushed to GitHub.
+
+- Initial baseline commit created: `fa4c95ee`
+- Follow-up ignore cleanup commit pushed: `6261997e`
+- Branch: `main`
+- Remote tracking: `origin/main`
+- Final working tree: clean
+
+Important local-only artifacts remain excluded from Git, including runtime binaries, client archives, root SQL scratch files, DB backups, build outputs, playtest captures, and the preserved nested `.git.old-trinitycore`.

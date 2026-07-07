@@ -1,0 +1,66 @@
+﻿===== reset / evade first investigation shortlist =====
+Generated: 2026-07-07 07:18:56
+
+Question: Why do units reset, evade, or return home too aggressively during local Dragonflight gameplay?
+
+## Primary shortlist
+- src\server\game\Entities\Creature\Creature.cpp
+- src\server\game\Entities\Creature\Creature.h
+- src\server\game\AI\CreatureAI.cpp
+- src\server\game\AI\CreatureAI.h
+- src\server\game\AI\ScriptedAI\ScriptedCreature.cpp
+- src\server\game\AI\ScriptedAI\ScriptedCreature.h
+- src\server\game\AI\SmartScripts\SmartAI.cpp
+- src\server\game\AI\SmartScripts\SmartAI.h
+- src\server\game\Movement\MotionMaster.cpp
+- src\server\game\Movement\MotionMaster.h
+- src\server\game\Movement\MovementGenerators\HomeMovementGenerator.cpp
+- src\server\game\Movement\PathGenerator.cpp
+- src\server\game\Movement\PathGenerator.h
+- src\server\game\Combat\ThreatManager.cpp
+- src\server\game\Combat\ThreatManager.h
+- src\server\game\Combat\CombatManager.cpp
+- src\server\game\Entities\Unit\Unit.cpp
+- src\server\game\Entities\Unit\Unit.h
+- src\server\game\Maps\Map.cpp
+- src\server\game\Maps\Map.h
+- src\server\game\Maps\TerrainMgr.cpp
+- src\server\game\World\World.cpp
+- src\server\game\World\World.h
+
+## Missing expected files
+- src\server\game\Movement\MovementGenerators\TargetedMovementGenerator.cpp
+- src\server\game\Maps\MapInstanced.cpp
+- src\server\game\Grids\GridNotifiers.cpp
+
+## Top keyword-hit files
+- src\server\game\World\World.cpp (430 hits)
+- src\server\game\Entities\Unit\Unit.cpp (171 hits)
+- src\server\game\Movement\PathGenerator.cpp (166 hits)
+- src\server\game\Movement\MotionMaster.cpp (153 hits)
+- src\server\scripts\EasternKingdoms\zone_silverpine_forest.cpp (153 hits)
+- src\server\game\Entities\Creature\Creature.cpp (148 hits)
+- src\server\game\Maps\TerrainMgr.cpp (143 hits)
+- src\server\game\Maps\Map.cpp (132 hits)
+- src\server\scripts\Northrend\IcecrownCitadel\boss_the_lich_king.cpp (121 hits)
+- src\server\scripts\Northrend\FrozenHalls\HallsOfReflection\halls_of_reflection.cpp (121 hits)
+- src\server\scripts\ExilesReach\zone_exiles_reach.cpp (116 hits)
+- src\server\game\AI\SmartScripts\SmartAI.cpp (114 hits)
+- src\server\scripts\Outland\BlackTemple\boss_shade_of_akama.cpp (114 hits)
+- src\server\scripts\Commands\cs_reset.cpp (106 hits)
+- src\server\scripts\Outland\BlackTemple\boss_illidan.cpp (100 hits)
+- src\server\scripts\Northrend\IcecrownCitadel\boss_sindragosa.cpp (100 hits)
+- src\server\scripts\Northrend\Ulduar\Ulduar\boss_razorscale.cpp (98 hits)
+- src\server\scripts\Shadowlands\SepulcherOfTheFirstOnes\boss_anduin_wrynn.cpp (96 hits)
+- src\server\scripts\Northrend\Naxxramas\boss_thaddius.cpp (95 hits)
+- src\server\scripts\Northrend\Nexus\EyeOfEternity\boss_malygos.cpp (93 hits)
+- src\server\game\AI\SmartScripts\SmartScript.cpp (92 hits)
+- src\server\game\World\World.h (91 hits)
+- src\server\scripts\Commands\cs_mmaps.cpp (89 hits)
+- src\server\game\Combat\ThreatManager.cpp (87 hits)
+- src\server\scripts\Northrend\Ulduar\Ulduar\boss_yogg_saron.cpp (81 hits)
+- src\server\scripts\Northrend\zone_icecrown.cpp (81 hits)
+- src\server\scripts\Northrend\IcecrownCitadel\boss_icecrown_gunship_battle.cpp (79 hits)
+- src\server\scripts\Northrend\CrusadersColiseum\TrialOfTheCrusader\boss_faction_champions.cpp (79 hits)
+- src\server\scripts\Northrend\IcecrownCitadel\boss_sister_svalna.cpp (78 hits)
+- src\server\scripts\Northrend\Ulduar\Ulduar\boss_algalon_the_observer.cpp (76 hits)

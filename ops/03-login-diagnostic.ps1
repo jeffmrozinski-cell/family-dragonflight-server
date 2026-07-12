@@ -1,4 +1,4 @@
-﻿$root = "C:\Users\jmroz\OneDrive\Desktop\Projects\WoW Server Dragonflight"
+﻿$root = Split-Path -Parent $PSScriptRoot
 $out = Join-Path $root "out.txt"
 $logs = Join-Path $root "runtime\logs"
 $client = "C:\Games\WoW 10.2.7 - Firestorm"
@@ -96,3 +96,4 @@ If Bnet.log shows /bnetserver/login or /bnetserver/login/srp, then auth progress
 "@ | Add-Content $out
 
 Get-Content $out
+

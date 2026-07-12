@@ -1,0 +1,40 @@
+﻿387	src\server\game\Globals\ObjectMgr.cpp	PlayerCreate=48, PlayerCreateInfo=36, CreateInfo=36, RaceMask=36, ChrRaces=6, MapID=177, ZoneID=28
+322	src\server\game\Entities\Player\Player.cpp	CharacterCreate=1, PlayerCreate=10, PlayerCreateInfo=4, CreateInfo=35, Tutorial=1, AtLogin=16, RaceMask=4, GetRace=40, ChrRaces=15, MapID=154, ZoneID=27
+167	src\server\game\Handlers\CharacterHandler.cpp	CharacterCreate=1, CreateCharacter=1, PlayerCreate=3, CreateInfo=47, Exile=1, Tutorial=22, FirstLogin=3, AtLogin=19, RaceMask=18, GetRace=10, ChrRaces=7, MapID=5, ZoneID=5
+112	src\server\game\Globals\ObjectMgr.h	PlayerCreate=18, PlayerCreateInfo=16, CreateInfo=16, RaceMask=9, GetRace=2, MapID=29, ZoneID=2
+94	src\server\game\DataStores\DB2Stores.cpp	RaceMask=2, ChrRaces=13, MapID=74
+56	src\server\game\DataStores\DB2LoadInfo.h	RaceMask=10, ChrRaces=3, MapID=38
+56	src\server\game\DataStores\DB2Structure.h	Exile=1, RaceMask=17, ChrRaces=4, MapID=28, ZoneID=1
+56	src\server\game\Server\Packets\CharacterPackets.cpp	CharacterCreate=1, CreateCharacter=1, CreateInfo=14, FirstLogin=2, AtLogin=7, MapID=4, ZoneID=2
+54	src\server\game\Entities\Player\Player.h	CharacterCreate=2, PlayerCreate=3, CreateInfo=3, AtLogin=10, RaceMask=2, GetRace=1, MapID=14, ZoneID=4
+46	src\server\scripts\ExilesReach\zone_exiles_reach.cpp	Exile=28, Tutorial=16, GetRace=1, MapID=1
+38	src\server\game\Server\Packets\CharacterPackets.h	CharacterCreate=2, CreateCharacter=2, CreateInfo=3, FirstLogin=1, RaceMask=1, MapID=3, ZoneID=1
+29	src\server\game\Handlers\MiscHandler.cpp	RaceMask=1, GetRace=1, MapID=20, ZoneID=7
+17	src\server\game\DataStores\DB2Stores.h	ChrRaces=2, MapID=10
+16	src\server\game\Handlers\QueryHandler.cpp	MapID=16
+16	src\server\game\Server\Packets\MiscPackets.cpp	Tutorial=6, MapID=10
+15	src\server\game\DataStores\DBCEnums.h	PlayerCreate=2, StartingArea=1, Exile=1, GetRace=1, ChrRaces=10
+15	src\server\game\Entities\Player\PlayerTaxi.cpp	
+15	src\server\game\Entities\Player\PlayerTaxi.h	
+15	src\server\game\Handlers\MovementHandler.cpp	MapID=14, ZoneID=1
+15	src\server\game\Server\Packets\MiscPackets.h	Tutorial=11, MapID=4
+13	src\server\game\Handlers\CalendarHandler.cpp	MapID=13
+12	src\server\game\Entities\Player\KillRewarder.cpp	MapID=2
+12	src\server\game\Globals\AreaTriggerDataStore.cpp	MapID=12
+11	src\server\game\Entities\Player\SocialMgr.cpp	ZoneID=1
+10	src\server\game\Entities\Player\CinematicMgr.cpp	
+10	src\server\game\Entities\Player\CinematicMgr.h	
+10	src\server\game\Entities\Player\CollectionMgr.cpp	
+10	src\server\game\Entities\Player\CollectionMgr.h	
+10	src\server\game\Entities\Player\CUFProfile.h	
+10	src\server\game\Entities\Player\EquipmentSet.h	
+10	src\server\game\Entities\Player\KillRewarder.h	
+10	src\server\game\Entities\Player\RestMgr.cpp	
+10	src\server\game\Entities\Player\RestMgr.h	
+10	src\server\game\Entities\Player\SceneDefines.h	
+10	src\server\game\Entities\Player\SceneMgr.cpp	
+10	src\server\game\Entities\Player\SceneMgr.h	
+10	src\server\game\Entities\Player\SocialMgr.h	
+10	src\server\game\Entities\Player\TradeData.cpp	
+10	src\server\game\Entities\Player\TradeData.h	
+10	src\server\game\Handlers\BattleGroundHandler.cpp	MapID=8, ZoneID=2

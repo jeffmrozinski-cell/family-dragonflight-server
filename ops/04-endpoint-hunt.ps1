@@ -1,4 +1,4 @@
-﻿$root = "C:\Users\jmroz\OneDrive\Desktop\Projects\WoW Server Dragonflight"
+﻿$root = Split-Path -Parent $PSScriptRoot
 $out = Join-Path $root "out.txt"
 $client = "C:\Games\WoW 10.2.7 - Firestorm"
 
@@ -90,3 +90,4 @@ L "Then next likely fix is a proper TrinityCore-compatible 10.2.7 custom client 
 
 $lines | Set-Content $out -Encoding UTF8
 Get-Content $out
+

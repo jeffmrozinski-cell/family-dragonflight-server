@@ -1,0 +1,871 @@
+﻿===== pattern: CharacterCreate =====
+src\server\game\Handlers\CharacterHandler.cpp:771: std::shared_ptr<WorldPackets::Character::CharacterCreateInfo> createInfo = charCreate.CreateInfo;
+src\server\game\Server\Packets\AuthenticationPackets.cpp:105: data << uint32(waitInfo.AllowedFactionGroupForCharacterCreate);
+src\server\game\Server\Packets\AuthenticationPackets.h:105: int32 AllowedFactionGroupForCharacterCreate = 0;
+src\server\game\Server\Packets\CharacterPackets.cpp:343: CreateInfo = std::make_shared<CharacterCreateInfo>();
+src\server\game\Server\Packets\CharacterPackets.h:57: struct CharacterCreateInfo
+src\server\game\Server\Packets\CharacterPackets.h:276: std::shared_ptr<CharacterCreateInfo> CreateInfo;
+src\server\game\Entities\Player\Player.cpp:391: bool Player::Create(ObjectGuid::LowType guidlow, WorldPackets::Character::CharacterCreateInfo const* createInfo)
+src\server\game\Entities\Player\Player.h:121: struct CharacterCreateInfo;
+src\server\game\Entities\Player\Player.h:1189: bool Create(ObjectGuid::LowType guidlow, WorldPackets::Character::CharacterCreateInfo const* createInfo);
+
+===== pattern: CreateCharacter =====
+src\server\game\Handlers\CharacterHandler.cpp:615: void WorldSession::HandleCharCreateOpcode(WorldPackets::Character::CreateCharacter& charCreate)
+src\server\game\Server\Packets\CharacterPackets.cpp:341: void CreateCharacter::Read()
+src\server\game\Server\Packets\CharacterPackets.h:256: class CreateCharacter final : public ClientPacket
+src\server\game\Server\Packets\CharacterPackets.h:259: CreateCharacter(WorldPacket&& packet) : ClientPacket(CMSG_CREATE_CHARACTER, std::move(packet)) { }
+
+===== pattern: CreatePlayer =====
+
+===== pattern: PlayerCreate =====
+src\server\game\Handlers\CharacterHandler.cpp:980: sScriptMgr->OnPlayerCreate(newChar.get());
+src\server\game\Handlers\CharacterHandler.cpp:1222: case PlayerCreateMode::Normal:
+src\server\game\Handlers\CharacterHandler.cpp:1232: case PlayerCreateMode::NPE:
+src\server\game\Entities\Player\Player.cpp:223: m_createMode = PlayerCreateMode::Normal;
+src\server\game\Entities\Player\Player.cpp:429: m_createMode = createInfo->UseNPE && info->createPositionNPE ? PlayerCreateMode::NPE : PlayerCreateMode::Normal;
+src\server\game\Entities\Player\Player.cpp:515: for (PlayerCreateInfoActions::const_iterator action_itr = info->action.begin(); action_itr != info->action.end(); ++action_itr)
+src\server\game\Entities\Player\Player.cpp:525: for (PlayerCreateInfoItem initialItem : info->item)
+src\server\game\Entities\Player\Player.cpp:17596: PlayerCreateMode createMode;
+src\server\game\Entities\Player\Player.cpp:17677: createMode = PlayerCreateMode(fields[i++].GetInt8());
+src\server\game\Entities\Player\Player.cpp:19894: PlayerInfo::CreatePosition const& createPosition = m_createMode == PlayerCreateMode::NPE && info->createPositionNPE ? *info->createPositionNPE : info->createPosition;
+src\server\game\Entities\Player\Player.cpp:24656: for (PlayerCreateInfoSpells::const_iterator itr = info->customSpells.begin(); itr != info->customSpells.end(); ++itr)
+src\server\game\Entities\Player\Player.cpp:24673: for (PlayerCreateInfoSkills::const_iterator itr = info->skills.begin(); itr != info->skills.end(); ++itr)
+src\server\game\Entities\Player\Player.h:108: enum class PlayerCreateMode : int8;
+src\server\game\Entities\Player\Player.h:2016: PlayerCreateMode GetCreateMode() const { return m_createMode;  }
+src\server\game\Entities\Player\Player.h:3152: PlayerCreateMode m_createMode;
+src\server\game\Globals\ObjectMgr.cpp:3707: void ObjectMgr::PlayerCreateInfoAddItemHelper(uint32 race_, uint32 class_, uint32 itemId, int32 count)
+src\server\game\Globals\ObjectMgr.cpp:3720: PlayerCreateInfoItems& items = playerInfo->get()->item;
+src\server\game\Globals\ObjectMgr.cpp:3722: auto erased = std::remove_if(items.begin(), items.end(), [itemId](PlayerCreateInfoItem const& item) { return item.item_id == itemId; });
+src\server\game\Globals\ObjectMgr.cpp:3735: // Load playercreate
+src\server\game\Globals\ObjectMgr.cpp:3739: QueryResult result = WorldDatabase.Query("SELECT race, class, map, position_x, position_y, position_z, orientation, npe_map, npe_position_x, npe_position_y, npe_position_z, npe_orientation, npe_transport_guid, intro_movie_id, intro_scene_id, npe_intro_scene_id FROM playercreateinfo");
+src\server\game\Globals\ObjectMgr.cpp:3743: TC_LOG_ERROR("server.loading", ">> Loaded 0 player create definitions. DB table `playercreateinfo` is empty.");
+src\server\game\Globals\ObjectMgr.cpp:3764: TC_LOG_ERROR("sql.sql", "Wrong race {} in `playercreateinfo` table, ignoring.", current_race);
+src\server\game\Globals\ObjectMgr.cpp:3770: TC_LOG_ERROR("sql.sql", "Wrong class {} in `playercreateinfo` table, ignoring.", current_class);
+src\server\game\Globals\ObjectMgr.cpp:3777: TC_LOG_ERROR("sql.sql", "Wrong home position for class {} race {} pair in `playercreateinfo` table, ignoring.", current_class, current_race);
+src\server\game\Globals\ObjectMgr.cpp:3783: TC_LOG_ERROR("sql.sql", "Home position in instanceable map for class {} race {} pair in `playercreateinfo` table, ignoring.", current_class, current_race);
+src\server\game\Globals\ObjectMgr.cpp:3812: TC_LOG_ERROR("sql.sql", "Invalid NPE map id {} for class {} race {} pair in `playercreateinfo` table, ignoring.",
+src\server\game\Globals\ObjectMgr.cpp:3819: TC_LOG_ERROR("sql.sql", "Invalid NPE transport spawn id {} for class {} race {} pair in `playercreateinfo` table, ignoring.",
+src\server\game\Globals\ObjectMgr.cpp:3831: TC_LOG_ERROR("sql.sql", "Invalid intro movie id {} for class {} race {} pair in `playercreateinfo` table, ignoring.",
+src\server\game\Globals\ObjectMgr.cpp:3841: TC_LOG_ERROR("sql.sql", "Invalid intro scene id {} for class {} race {} pair in `playercreateinfo` table, ignoring.",
+src\server\game\Globals\ObjectMgr.cpp:3851: TC_LOG_ERROR("sql.sql", "Invalid NPE intro scene id {} for class {} race {} pair in `playercreateinfo` table, ignoring.",
+src\server\game\Globals\ObjectMgr.cpp:3865: // Load playercreate items
+src\server\game\Globals\ObjectMgr.cpp:3926: QueryResult result = WorldDatabase.Query("SELECT race, class, itemid, amount FROM playercreateinfo_item");
+src\server\game\Globals\ObjectMgr.cpp:3930: TC_LOG_INFO("server.loading", ">> Loaded 0 custom player create items. DB table `playercreateinfo_item` is empty.");
+src\server\game\Globals\ObjectMgr.cpp:3943: TC_LOG_ERROR("sql.sql", "Wrong race {} in `playercreateinfo_item` table, ignoring.", current_race);
+src\server\game\Globals\ObjectMgr.cpp:3950: TC_LOG_ERROR("sql.sql", "Wrong class {} in `playercreateinfo_item` table, ignoring.", current_class);
+src\server\game\Globals\ObjectMgr.cpp:3958: TC_LOG_ERROR("sql.sql", "Item id {} (race {} class {}) in `playercreateinfo_item` table but it does not exist, ignoring.", item_id, current_race, current_class);
+src\server\game\Globals\ObjectMgr.cpp:3966: TC_LOG_ERROR("sql.sql", "Item id {} (class {} race {}) have amount == 0 in `playercreateinfo_item` table, ignoring.", item_id, current_race, current_class);
+src\server\game\Globals\ObjectMgr.cpp:3978: PlayerCreateInfoAddItemHelper(r, c, item_id, amount);
+src\server\game\Globals\ObjectMgr.cpp:3981: PlayerCreateInfoAddItemHelper(current_race, current_class, item_id, amount);
+src\server\game\Globals\ObjectMgr.cpp:3991: // Load playercreate skills
+src\server\game\Globals\ObjectMgr.cpp:4008: // Load playercreate custom spells
+src\server\game\Globals\ObjectMgr.cpp:4013: QueryResult result = WorldDatabase.PQuery("SELECT racemask, classmask, Spell FROM playercreateinfo_spell_custom");
+src\server\game\Globals\ObjectMgr.cpp:4017: TC_LOG_INFO("server.loading", ">> Loaded 0 player create custom spells. DB table `playercreateinfo_spell_custom` is empty.");
+src\server\game\Globals\ObjectMgr.cpp:4032: TC_LOG_ERROR("sql.sql", "Wrong race mask {} in `playercreateinfo_spell_custom` table, ignoring.", raceMask.RawValue);
+src\server\game\Globals\ObjectMgr.cpp:4038: TC_LOG_ERROR("sql.sql", "Wrong class mask {} in `playercreateinfo_spell_custom` table, ignoring.", classMask);
+src\server\game\Globals\ObjectMgr.cpp:4070: // Load playercreate cast spell
+src\server\game\Globals\ObjectMgr.cpp:4075: QueryResult result = WorldDatabase.PQuery("SELECT raceMask, classMask, spell, createMode FROM playercreateinfo_cast_spell");
+src\server\game\Globals\ObjectMgr.cpp:4078: TC_LOG_INFO("server.loading", ">> Loaded 0 player create cast spells. DB table `playercreateinfo_cast_spell` is empty.");
+src\server\game\Globals\ObjectMgr.cpp:4089: int8 playerCreateMode = fields[3].GetInt8();
+src\server\game\Globals\ObjectMgr.cpp:4093: TC_LOG_ERROR("sql.sql", "Wrong race mask {} in `playercreateinfo_cast_spell` table, ignoring.", raceMask.RawValue);
+src\server\game\Globals\ObjectMgr.cpp:4099: TC_LOG_ERROR("sql.sql", "Wrong class mask {} in `playercreateinfo_cast_spell` table, ignoring.", classMask);
+src\server\game\Globals\ObjectMgr.cpp:4103: if (playerCreateMode < 0 || playerCreateMode >= AsUnderlyingType(PlayerCreateMode::Max))
+src\server\game\Globals\ObjectMgr.cpp:4105: TC_LOG_ERROR("sql.sql", "Uses invalid createMode {} in `playercreateinfo_cast_spell` table, ignoring.", playerCreateMode);
+src\server\game\Globals\ObjectMgr.cpp:4119: playerInfo->get()->castSpells[playerCreateMode].push_back(spellId);
+src\server\game\Globals\ObjectMgr.cpp:4132: // Load playercreate actions
+src\server\game\Globals\ObjectMgr.cpp:4138: QueryResult result = WorldDatabase.Query("SELECT race, class, button, action, type FROM playercreateinfo_action");
+src\server\game\Globals\ObjectMgr.cpp:4142: TC_LOG_INFO("server.loading", ">> Loaded 0 player create actions. DB table `playercreateinfo_action` is empty.");
+src\server\game\Globals\ObjectMgr.cpp:4155: TC_LOG_ERROR("sql.sql", "Wrong race {} in `playercreateinfo_action` table, ignoring.", current_race);
+src\server\game\Globals\ObjectMgr.cpp:4162: TC_LOG_ERROR("sql.sql", "Wrong class {} in `playercreateinfo_action` table, ignoring.", current_class);
+src\server\game\Globals\ObjectMgr.cpp:4167: playerInfo->get()->action.push_back(PlayerCreateInfoAction(fields[2].GetUInt16(), fields[3].GetUInt32(), fields[4].GetUInt16()));
+src\server\game\Globals\ObjectMgr.h:621: enum class PlayerCreateMode : int8
+src\server\game\Globals\ObjectMgr.h:629: struct PlayerCreateInfoItem
+src\server\game\Globals\ObjectMgr.h:631: PlayerCreateInfoItem(uint32 id, uint32 amount) : item_id(id), item_amount(amount) { }
+src\server\game\Globals\ObjectMgr.h:637: typedef std::vector<PlayerCreateInfoItem> PlayerCreateInfoItems;
+src\server\game\Globals\ObjectMgr.h:644: typedef std::vector<uint32> PlayerCreateInfoSpells;
+src\server\game\Globals\ObjectMgr.h:646: struct PlayerCreateInfoAction
+src\server\game\Globals\ObjectMgr.h:648: PlayerCreateInfoAction(uint8 _button, uint32 _action, uint8 _type) : button(_button), type(_type), action(_action) { }
+src\server\game\Globals\ObjectMgr.h:655: typedef std::vector<PlayerCreateInfoAction> PlayerCreateInfoActions;
+src\server\game\Globals\ObjectMgr.h:657: typedef std::vector<SkillRaceClassInfoEntry const*> PlayerCreateInfoSkills;
+src\server\game\Globals\ObjectMgr.h:672: PlayerCreateInfoItems item;
+src\server\game\Globals\ObjectMgr.h:673: PlayerCreateInfoSpells customSpells;
+src\server\game\Globals\ObjectMgr.h:674: PlayerCreateInfoSpells castSpells[size_t(PlayerCreateMode::Max)];
+src\server\game\Globals\ObjectMgr.h:675: PlayerCreateInfoActions action;
+src\server\game\Globals\ObjectMgr.h:676: PlayerCreateInfoSkills skills;
+src\server\game\Globals\ObjectMgr.h:1871: void PlayerCreateInfoAddItemHelper(uint32 race_, uint32 class_, uint32 itemId, int32 count);
+src\server\game\DataStores\DBCEnums.h:1570: PlayerCreatedCharacterLessThanHoursAgoRealTime                      = 204, /*NYI*/ // Player has created their character < {#Hours} hours ago (real time)
+src\server\game\DataStores\DBCEnums.h:1571: PlayerCreatedCharacterLessThanHoursAgoGameTime                      = 205, // Player has created their character < {#Hours} hours ago (in-game time)
+
+===== pattern: PlayerCreateInfo =====
+src\server\game\Entities\Player\Player.cpp:515: for (PlayerCreateInfoActions::const_iterator action_itr = info->action.begin(); action_itr != info->action.end(); ++action_itr)
+src\server\game\Entities\Player\Player.cpp:525: for (PlayerCreateInfoItem initialItem : info->item)
+src\server\game\Entities\Player\Player.cpp:24656: for (PlayerCreateInfoSpells::const_iterator itr = info->customSpells.begin(); itr != info->customSpells.end(); ++itr)
+src\server\game\Entities\Player\Player.cpp:24673: for (PlayerCreateInfoSkills::const_iterator itr = info->skills.begin(); itr != info->skills.end(); ++itr)
+src\server\game\Globals\ObjectMgr.cpp:3707: void ObjectMgr::PlayerCreateInfoAddItemHelper(uint32 race_, uint32 class_, uint32 itemId, int32 count)
+src\server\game\Globals\ObjectMgr.cpp:3720: PlayerCreateInfoItems& items = playerInfo->get()->item;
+src\server\game\Globals\ObjectMgr.cpp:3722: auto erased = std::remove_if(items.begin(), items.end(), [itemId](PlayerCreateInfoItem const& item) { return item.item_id == itemId; });
+src\server\game\Globals\ObjectMgr.cpp:3739: QueryResult result = WorldDatabase.Query("SELECT race, class, map, position_x, position_y, position_z, orientation, npe_map, npe_position_x, npe_position_y, npe_position_z, npe_orientation, npe_transport_guid, intro_movie_id, intro_scene_id, npe_intro_scene_id FROM playercreateinfo");
+src\server\game\Globals\ObjectMgr.cpp:3743: TC_LOG_ERROR("server.loading", ">> Loaded 0 player create definitions. DB table `playercreateinfo` is empty.");
+src\server\game\Globals\ObjectMgr.cpp:3764: TC_LOG_ERROR("sql.sql", "Wrong race {} in `playercreateinfo` table, ignoring.", current_race);
+src\server\game\Globals\ObjectMgr.cpp:3770: TC_LOG_ERROR("sql.sql", "Wrong class {} in `playercreateinfo` table, ignoring.", current_class);
+src\server\game\Globals\ObjectMgr.cpp:3777: TC_LOG_ERROR("sql.sql", "Wrong home position for class {} race {} pair in `playercreateinfo` table, ignoring.", current_class, current_race);
+src\server\game\Globals\ObjectMgr.cpp:3783: TC_LOG_ERROR("sql.sql", "Home position in instanceable map for class {} race {} pair in `playercreateinfo` table, ignoring.", current_class, current_race);
+src\server\game\Globals\ObjectMgr.cpp:3812: TC_LOG_ERROR("sql.sql", "Invalid NPE map id {} for class {} race {} pair in `playercreateinfo` table, ignoring.",
+src\server\game\Globals\ObjectMgr.cpp:3819: TC_LOG_ERROR("sql.sql", "Invalid NPE transport spawn id {} for class {} race {} pair in `playercreateinfo` table, ignoring.",
+src\server\game\Globals\ObjectMgr.cpp:3831: TC_LOG_ERROR("sql.sql", "Invalid intro movie id {} for class {} race {} pair in `playercreateinfo` table, ignoring.",
+src\server\game\Globals\ObjectMgr.cpp:3841: TC_LOG_ERROR("sql.sql", "Invalid intro scene id {} for class {} race {} pair in `playercreateinfo` table, ignoring.",
+src\server\game\Globals\ObjectMgr.cpp:3851: TC_LOG_ERROR("sql.sql", "Invalid NPE intro scene id {} for class {} race {} pair in `playercreateinfo` table, ignoring.",
+src\server\game\Globals\ObjectMgr.cpp:3926: QueryResult result = WorldDatabase.Query("SELECT race, class, itemid, amount FROM playercreateinfo_item");
+src\server\game\Globals\ObjectMgr.cpp:3930: TC_LOG_INFO("server.loading", ">> Loaded 0 custom player create items. DB table `playercreateinfo_item` is empty.");
+src\server\game\Globals\ObjectMgr.cpp:3943: TC_LOG_ERROR("sql.sql", "Wrong race {} in `playercreateinfo_item` table, ignoring.", current_race);
+src\server\game\Globals\ObjectMgr.cpp:3950: TC_LOG_ERROR("sql.sql", "Wrong class {} in `playercreateinfo_item` table, ignoring.", current_class);
+src\server\game\Globals\ObjectMgr.cpp:3958: TC_LOG_ERROR("sql.sql", "Item id {} (race {} class {}) in `playercreateinfo_item` table but it does not exist, ignoring.", item_id, current_race, current_class);
+src\server\game\Globals\ObjectMgr.cpp:3966: TC_LOG_ERROR("sql.sql", "Item id {} (class {} race {}) have amount == 0 in `playercreateinfo_item` table, ignoring.", item_id, current_race, current_class);
+src\server\game\Globals\ObjectMgr.cpp:3978: PlayerCreateInfoAddItemHelper(r, c, item_id, amount);
+src\server\game\Globals\ObjectMgr.cpp:3981: PlayerCreateInfoAddItemHelper(current_race, current_class, item_id, amount);
+src\server\game\Globals\ObjectMgr.cpp:4013: QueryResult result = WorldDatabase.PQuery("SELECT racemask, classmask, Spell FROM playercreateinfo_spell_custom");
+src\server\game\Globals\ObjectMgr.cpp:4017: TC_LOG_INFO("server.loading", ">> Loaded 0 player create custom spells. DB table `playercreateinfo_spell_custom` is empty.");
+src\server\game\Globals\ObjectMgr.cpp:4032: TC_LOG_ERROR("sql.sql", "Wrong race mask {} in `playercreateinfo_spell_custom` table, ignoring.", raceMask.RawValue);
+src\server\game\Globals\ObjectMgr.cpp:4038: TC_LOG_ERROR("sql.sql", "Wrong class mask {} in `playercreateinfo_spell_custom` table, ignoring.", classMask);
+src\server\game\Globals\ObjectMgr.cpp:4075: QueryResult result = WorldDatabase.PQuery("SELECT raceMask, classMask, spell, createMode FROM playercreateinfo_cast_spell");
+src\server\game\Globals\ObjectMgr.cpp:4078: TC_LOG_INFO("server.loading", ">> Loaded 0 player create cast spells. DB table `playercreateinfo_cast_spell` is empty.");
+src\server\game\Globals\ObjectMgr.cpp:4093: TC_LOG_ERROR("sql.sql", "Wrong race mask {} in `playercreateinfo_cast_spell` table, ignoring.", raceMask.RawValue);
+src\server\game\Globals\ObjectMgr.cpp:4099: TC_LOG_ERROR("sql.sql", "Wrong class mask {} in `playercreateinfo_cast_spell` table, ignoring.", classMask);
+src\server\game\Globals\ObjectMgr.cpp:4105: TC_LOG_ERROR("sql.sql", "Uses invalid createMode {} in `playercreateinfo_cast_spell` table, ignoring.", playerCreateMode);
+src\server\game\Globals\ObjectMgr.cpp:4138: QueryResult result = WorldDatabase.Query("SELECT race, class, button, action, type FROM playercreateinfo_action");
+src\server\game\Globals\ObjectMgr.cpp:4142: TC_LOG_INFO("server.loading", ">> Loaded 0 player create actions. DB table `playercreateinfo_action` is empty.");
+src\server\game\Globals\ObjectMgr.cpp:4155: TC_LOG_ERROR("sql.sql", "Wrong race {} in `playercreateinfo_action` table, ignoring.", current_race);
+src\server\game\Globals\ObjectMgr.cpp:4162: TC_LOG_ERROR("sql.sql", "Wrong class {} in `playercreateinfo_action` table, ignoring.", current_class);
+src\server\game\Globals\ObjectMgr.cpp:4167: playerInfo->get()->action.push_back(PlayerCreateInfoAction(fields[2].GetUInt16(), fields[3].GetUInt32(), fields[4].GetUInt16()));
+src\server\game\Globals\ObjectMgr.h:629: struct PlayerCreateInfoItem
+src\server\game\Globals\ObjectMgr.h:631: PlayerCreateInfoItem(uint32 id, uint32 amount) : item_id(id), item_amount(amount) { }
+src\server\game\Globals\ObjectMgr.h:637: typedef std::vector<PlayerCreateInfoItem> PlayerCreateInfoItems;
+src\server\game\Globals\ObjectMgr.h:644: typedef std::vector<uint32> PlayerCreateInfoSpells;
+src\server\game\Globals\ObjectMgr.h:646: struct PlayerCreateInfoAction
+src\server\game\Globals\ObjectMgr.h:648: PlayerCreateInfoAction(uint8 _button, uint32 _action, uint8 _type) : button(_button), type(_type), action(_action) { }
+src\server\game\Globals\ObjectMgr.h:655: typedef std::vector<PlayerCreateInfoAction> PlayerCreateInfoActions;
+src\server\game\Globals\ObjectMgr.h:657: typedef std::vector<SkillRaceClassInfoEntry const*> PlayerCreateInfoSkills;
+src\server\game\Globals\ObjectMgr.h:672: PlayerCreateInfoItems item;
+src\server\game\Globals\ObjectMgr.h:673: PlayerCreateInfoSpells customSpells;
+src\server\game\Globals\ObjectMgr.h:674: PlayerCreateInfoSpells castSpells[size_t(PlayerCreateMode::Max)];
+src\server\game\Globals\ObjectMgr.h:675: PlayerCreateInfoActions action;
+src\server\game\Globals\ObjectMgr.h:676: PlayerCreateInfoSkills skills;
+src\server\game\Globals\ObjectMgr.h:1871: void PlayerCreateInfoAddItemHelper(uint32 race_, uint32 class_, uint32 itemId, int32 count);
+
+===== pattern: CreateInfo =====
+src\server\game\Handlers\CharacterHandler.cpp:623: switch (Player::TeamIdForRace(charCreate.CreateInfo->Race))
+src\server\game\Handlers\CharacterHandler.cpp:644: ChrClassesEntry const* classEntry = sChrClassesStore.LookupEntry(charCreate.CreateInfo->Class);
+src\server\game\Handlers\CharacterHandler.cpp:647: TC_LOG_ERROR("network", "Class ({}) not found in DBC while creating new char for account (ID: {}): wrong DBC files or cheater?", charCreate.CreateInfo->Class, GetAccountId());
+src\server\game\Handlers\CharacterHandler.cpp:652: ChrRacesEntry const* raceEntry = sChrRacesStore.LookupEntry(charCreate.CreateInfo->Race);
+src\server\game\Handlers\CharacterHandler.cpp:655: TC_LOG_ERROR("network", "Race ({}) not found in DBC while creating new char for account (ID: {}): wrong DBC files or cheater?", charCreate.CreateInfo->Race, GetAccountId());
+src\server\game\Handlers\CharacterHandler.cpp:661: RaceUnlockRequirement const* raceExpansionRequirement = sObjectMgr->GetRaceUnlockRequirement(charCreate.CreateInfo->Race);
+src\server\game\Handlers\CharacterHandler.cpp:664: TC_LOG_ERROR("entities.player.cheat", "Account {} tried to create character with unavailable race {}", GetAccountId(), charCreate.CreateInfo->Race);
+src\server\game\Handlers\CharacterHandler.cpp:672: GetAccountExpansion(), GetAccountId(), raceExpansionRequirement->Expansion, charCreate.CreateInfo->Race);
+src\server\game\Handlers\CharacterHandler.cpp:680: //        GetAccountExpansion(), GetAccountId(), raceExpansionRequirement->AchievementId, charCreate.CreateInfo->Race);
+src\server\game\Handlers\CharacterHandler.cpp:686: if (ClassAvailability const* raceClassExpansionRequirement = sObjectMgr->GetClassExpansionRequirement(charCreate.CreateInfo->Race, charCreate.CreateInfo->Class))
+src\server\game\Handlers\CharacterHandler.cpp:691: GetAccountId(), uint32(charCreate.CreateInfo->Race), uint32(charCreate.CreateInfo->Class), GetExpansion(), GetAccountExpansion(),
+src\server\game\Handlers\CharacterHandler.cpp:697: else if (ClassAvailability const* classExpansionRequirement = sObjectMgr->GetClassExpansionRequirementFallback(charCreate.CreateInfo->Class))
+src\server\game\Handlers\CharacterHandler.cpp:702: GetAccountId(), uint32(charCreate.CreateInfo->Race), uint32(charCreate.CreateInfo->Class), GetExpansion(), GetAccountExpansion(),
+src\server\game\Handlers\CharacterHandler.cpp:711: GetAccountExpansion(), GetAccountId(), uint32(charCreate.CreateInfo->Race), uint32(charCreate.CreateInfo->Class));
+src\server\game\Handlers\CharacterHandler.cpp:720: TC_LOG_ERROR("network", "Race ({}) was not playable but requested while creating new char for account (ID: {}): wrong DBC files or cheater?", charCreate.CreateInfo->Race, GetAccountId());
+src\server\game\Handlers\CharacterHandler.cpp:726: if (raceMaskDisabled.HasRace(charCreate.CreateInfo->Race))
+src\server\game\Handlers\CharacterHandler.cpp:736: if ((1 << (charCreate.CreateInfo->Class - 1)) & classMaskDisabled)
+src\server\game\Handlers\CharacterHandler.cpp:744: if (!normalizePlayerName(charCreate.CreateInfo->Name))
+src\server\game\Handlers\CharacterHandler.cpp:752: ResponseCodes res = ObjectMgr::CheckPlayerName(charCreate.CreateInfo->Name, GetSessionDbcLocale(), true);
+src\server\game\Handlers\CharacterHandler.cpp:759: if (!HasPermission(rbac::RBAC_PERM_SKIP_CHECK_CHARACTER_CREATION_RESERVEDNAME) && sObjectMgr->IsReservedName(charCreate.CreateInfo->Name))
+src\server\game\Handlers\CharacterHandler.cpp:765: if (charCreate.CreateInfo->TimerunningSeasonID)
+src\server\game\Handlers\CharacterHandler.cpp:771: std::shared_ptr<WorldPackets::Character::CharacterCreateInfo> createInfo = charCreate.CreateInfo;
+src\server\game\Handlers\CharacterHandler.cpp:773: stmt->setString(0, charCreate.CreateInfo->Name);
+src\server\game\Handlers\CharacterHandler.cpp:807: .WithChainingPreparedCallback([this, createInfo](QueryCallback& queryCallback, PreparedQueryResult result)
+src\server\game\Handlers\CharacterHandler.cpp:812: createInfo->CharCount = uint8(fields[0].GetUInt64()); // SQL's COUNT() returns uint64 but it will always be less than uint8.Max
+src\server\game\Handlers\CharacterHandler.cpp:814: if (createInfo->CharCount >= sWorld->getIntConfig(CONFIG_CHARACTERS_PER_REALM))
+src\server\game\Handlers\CharacterHandler.cpp:824: std::function<void(PreparedQueryResult)> finalizeCharacterCreation = [this, createInfo](PreparedQueryResult result)
+src\server\game\Handlers\CharacterHandler.cpp:833: bool checkClassLevelReqs = (createInfo->Class == CLASS_DEMON_HUNTER || createInfo->Class == CLASS_EVOKER)
+src\server\game\Handlers\CharacterHandler.cpp:840: uint32 team = Player::TeamForRace(createInfo->Race);
+src\server\game\Handlers\CharacterHandler.cpp:882: while ((skipCinematics == 1 && !haveSameRace) || createInfo->Class == CLASS_DEMON_HUNTER || createInfo->Class == CLASS_EVOKER)
+src\server\game\Handlers\CharacterHandler.cpp:892: haveSameRace = createInfo->Race == accRace;
+src\server\game\Handlers\CharacterHandler.cpp:929: if (createInfo->Class == CLASS_EVOKER && hasEvokerLimit && evokerLimit < 1)
+src\server\game\Handlers\CharacterHandler.cpp:936: if (sCharacterCache->GetCharacterCacheByName(createInfo->Name))
+src\server\game\Handlers\CharacterHandler.cpp:948: if (!newChar->Create(sObjectMgr->GetGenerator<HighGuid::Player>().Generate(), createInfo.get()))
+src\server\game\Handlers\CharacterHandler.cpp:965: createInfo->CharCount += 1;
+src\server\game\Handlers\CharacterHandler.cpp:968: stmt->setUInt32(0, createInfo->CharCount);
+src\server\game\Handlers\CharacterHandler.cpp:990: if (allowTwoSideAccounts && !skipCinematics && createInfo->Class != CLASS_DEMON_HUNTER)
+src\server\game\Handlers\CharacterHandler.cpp:998: stmt->setUInt32(1, (skipCinematics == 1 || createInfo->Class == CLASS_DEMON_HUNTER || createInfo->Class == CLASS_EVOKER) ? 1200 : 1); // 200 (max chars per realm) + 1000 (max deleted chars per realm)
+src\server\game\Server\Packets\CharacterPackets.cpp:343: CreateInfo = std::make_shared<CharacterCreateInfo>();
+src\server\game\Server\Packets\CharacterPackets.cpp:346: CreateInfo->IsTrialBoost = _worldPacket.ReadBit();
+src\server\game\Server\Packets\CharacterPackets.cpp:347: CreateInfo->UseNPE = _worldPacket.ReadBit();
+src\server\game\Server\Packets\CharacterPackets.cpp:348: CreateInfo->HardcoreSelfFound = _worldPacket.ReadBit();
+src\server\game\Server\Packets\CharacterPackets.cpp:350: _worldPacket >> CreateInfo->Race;
+src\server\game\Server\Packets\CharacterPackets.cpp:351: _worldPacket >> CreateInfo->Class;
+src\server\game\Server\Packets\CharacterPackets.cpp:352: _worldPacket >> CreateInfo->Sex;
+src\server\game\Server\Packets\CharacterPackets.cpp:353: CreateInfo->Customizations.resize(_worldPacket.read<uint32>());
+src\server\game\Server\Packets\CharacterPackets.cpp:354: _worldPacket >> CreateInfo->TimerunningSeasonID;
+src\server\game\Server\Packets\CharacterPackets.cpp:355: CreateInfo->Name = _worldPacket.ReadString(nameLength);
+src\server\game\Server\Packets\CharacterPackets.cpp:357: CreateInfo->TemplateSet = _worldPacket.read<int32>();
+src\server\game\Server\Packets\CharacterPackets.cpp:359: for (ChrCustomizationChoice& customization : CreateInfo->Customizations)
+src\server\game\Server\Packets\CharacterPackets.cpp:362: SortCustomizations(CreateInfo->Customizations);
+src\server\game\Server\Packets\CharacterPackets.h:57: struct CharacterCreateInfo
+src\server\game\Server\Packets\CharacterPackets.h:276: std::shared_ptr<CharacterCreateInfo> CreateInfo;
+src\server\game\Entities\Player\Player.cpp:391: bool Player::Create(ObjectGuid::LowType guidlow, WorldPackets::Character::CharacterCreateInfo const* createInfo)
+src\server\game\Entities\Player\Player.cpp:398: m_name = createInfo->Name;
+src\server\game\Entities\Player\Player.cpp:400: PlayerInfo const* info = sObjectMgr->GetPlayerInfo(createInfo->Race, createInfo->Class);
+src\server\game\Entities\Player\Player.cpp:404: GetSession()->GetAccountId(), m_name, createInfo->Race, createInfo->Class);
+src\server\game\Entities\Player\Player.cpp:411: ChrClassesEntry const* cEntry = sChrClassesStore.LookupEntry(createInfo->Class);
+src\server\game\Entities\Player\Player.cpp:415: GetSession()->GetAccountId(), m_name, createInfo->Class);
+src\server\game\Entities\Player\Player.cpp:419: if (!GetSession()->ValidateAppearance(Races(createInfo->Race), Classes(createInfo->Class), Gender(createInfo->Sex), MakeChrCustomizationChoiceRange(createInfo->Customizations)))
+src\server\game\Entities\Player\Player.cpp:426: PlayerInfo::CreatePosition const& position = createInfo->UseNPE && info->createPositionNPE ? *info->createPositionNPE : info->createPosition;
+src\server\game\Entities\Player\Player.cpp:429: m_createMode = createInfo->UseNPE && info->createPositionNPE ? PlayerCreateMode::NPE : PlayerCreateMode::Normal;
+src\server\game\Entities\Player\Player.cpp:455: SetFactionForRace(createInfo->Race);
+src\server\game\Entities\Player\Player.cpp:457: if (!IsValidGender(createInfo->Sex))
+src\server\game\Entities\Player\Player.cpp:460: GetSession()->GetAccountId(), m_name, createInfo->Sex);
+src\server\game\Entities\Player\Player.cpp:464: SetRace(createInfo->Race);
+src\server\game\Entities\Player\Player.cpp:465: SetClass(createInfo->Class);
+src\server\game\Entities\Player\Player.cpp:466: SetGender(Gender(createInfo->Sex));
+src\server\game\Entities\Player\Player.cpp:479: SetCustomizations(Trinity::Containers::MakeIteratorPair(createInfo->Customizations.begin(), createInfo->Customizations.end()));
+src\server\game\Entities\Player\Player.cpp:482: SetNativeGender(Gender(createInfo->Sex));
+src\server\game\Entities\Player\Player.cpp:486: SetLevel(GetStartLevel(createInfo->Race, createInfo->Class, createInfo->TemplateSet));
+src\server\game\Entities\Player\Player.cpp:515: for (PlayerCreateInfoActions::const_iterator action_itr = info->action.begin(); action_itr != info->action.end(); ++action_itr)
+src\server\game\Entities\Player\Player.cpp:525: for (PlayerCreateInfoItem initialItem : info->item)
+src\server\game\Entities\Player\Player.cpp:18671: AuraCreateInfo createInfo(castId, spellInfo, difficulty, key.EffectMask, this);
+src\server\game\Entities\Player\Player.cpp:18672: createInfo
+src\server\game\Entities\Player\Player.cpp:18677: if (Aura* aura = Aura::TryCreate(createInfo))
+src\server\game\Entities\Player\Player.cpp:24656: for (PlayerCreateInfoSpells::const_iterator itr = info->customSpells.begin(); itr != info->customSpells.end(); ++itr)
+src\server\game\Entities\Player\Player.cpp:24673: for (PlayerCreateInfoSkills::const_iterator itr = info->skills.begin(); itr != info->skills.end(); ++itr)
+src\server\game\Entities\Player\Player.h:121: struct CharacterCreateInfo;
+src\server\game\Entities\Player\Player.h:1189: bool Create(ObjectGuid::LowType guidlow, WorldPackets::Character::CharacterCreateInfo const* createInfo);
+src\server\game\Globals\ObjectMgr.cpp:3707: void ObjectMgr::PlayerCreateInfoAddItemHelper(uint32 race_, uint32 class_, uint32 itemId, int32 count)
+src\server\game\Globals\ObjectMgr.cpp:3720: PlayerCreateInfoItems& items = playerInfo->get()->item;
+src\server\game\Globals\ObjectMgr.cpp:3722: auto erased = std::remove_if(items.begin(), items.end(), [itemId](PlayerCreateInfoItem const& item) { return item.item_id == itemId; });
+src\server\game\Globals\ObjectMgr.cpp:3739: QueryResult result = WorldDatabase.Query("SELECT race, class, map, position_x, position_y, position_z, orientation, npe_map, npe_position_x, npe_position_y, npe_position_z, npe_orientation, npe_transport_guid, intro_movie_id, intro_scene_id, npe_intro_scene_id FROM playercreateinfo");
+src\server\game\Globals\ObjectMgr.cpp:3743: TC_LOG_ERROR("server.loading", ">> Loaded 0 player create definitions. DB table `playercreateinfo` is empty.");
+src\server\game\Globals\ObjectMgr.cpp:3764: TC_LOG_ERROR("sql.sql", "Wrong race {} in `playercreateinfo` table, ignoring.", current_race);
+src\server\game\Globals\ObjectMgr.cpp:3770: TC_LOG_ERROR("sql.sql", "Wrong class {} in `playercreateinfo` table, ignoring.", current_class);
+src\server\game\Globals\ObjectMgr.cpp:3777: TC_LOG_ERROR("sql.sql", "Wrong home position for class {} race {} pair in `playercreateinfo` table, ignoring.", current_class, current_race);
+src\server\game\Globals\ObjectMgr.cpp:3783: TC_LOG_ERROR("sql.sql", "Home position in instanceable map for class {} race {} pair in `playercreateinfo` table, ignoring.", current_class, current_race);
+src\server\game\Globals\ObjectMgr.cpp:3812: TC_LOG_ERROR("sql.sql", "Invalid NPE map id {} for class {} race {} pair in `playercreateinfo` table, ignoring.",
+src\server\game\Globals\ObjectMgr.cpp:3819: TC_LOG_ERROR("sql.sql", "Invalid NPE transport spawn id {} for class {} race {} pair in `playercreateinfo` table, ignoring.",
+src\server\game\Globals\ObjectMgr.cpp:3831: TC_LOG_ERROR("sql.sql", "Invalid intro movie id {} for class {} race {} pair in `playercreateinfo` table, ignoring.",
+src\server\game\Globals\ObjectMgr.cpp:3841: TC_LOG_ERROR("sql.sql", "Invalid intro scene id {} for class {} race {} pair in `playercreateinfo` table, ignoring.",
+src\server\game\Globals\ObjectMgr.cpp:3851: TC_LOG_ERROR("sql.sql", "Invalid NPE intro scene id {} for class {} race {} pair in `playercreateinfo` table, ignoring.",
+src\server\game\Globals\ObjectMgr.cpp:3926: QueryResult result = WorldDatabase.Query("SELECT race, class, itemid, amount FROM playercreateinfo_item");
+src\server\game\Globals\ObjectMgr.cpp:3930: TC_LOG_INFO("server.loading", ">> Loaded 0 custom player create items. DB table `playercreateinfo_item` is empty.");
+src\server\game\Globals\ObjectMgr.cpp:3943: TC_LOG_ERROR("sql.sql", "Wrong race {} in `playercreateinfo_item` table, ignoring.", current_race);
+src\server\game\Globals\ObjectMgr.cpp:3950: TC_LOG_ERROR("sql.sql", "Wrong class {} in `playercreateinfo_item` table, ignoring.", current_class);
+src\server\game\Globals\ObjectMgr.cpp:3958: TC_LOG_ERROR("sql.sql", "Item id {} (race {} class {}) in `playercreateinfo_item` table but it does not exist, ignoring.", item_id, current_race, current_class);
+src\server\game\Globals\ObjectMgr.cpp:3966: TC_LOG_ERROR("sql.sql", "Item id {} (class {} race {}) have amount == 0 in `playercreateinfo_item` table, ignoring.", item_id, current_race, current_class);
+src\server\game\Globals\ObjectMgr.cpp:3978: PlayerCreateInfoAddItemHelper(r, c, item_id, amount);
+src\server\game\Globals\ObjectMgr.cpp:3981: PlayerCreateInfoAddItemHelper(current_race, current_class, item_id, amount);
+src\server\game\Globals\ObjectMgr.cpp:4013: QueryResult result = WorldDatabase.PQuery("SELECT racemask, classmask, Spell FROM playercreateinfo_spell_custom");
+src\server\game\Globals\ObjectMgr.cpp:4017: TC_LOG_INFO("server.loading", ">> Loaded 0 player create custom spells. DB table `playercreateinfo_spell_custom` is empty.");
+src\server\game\Globals\ObjectMgr.cpp:4032: TC_LOG_ERROR("sql.sql", "Wrong race mask {} in `playercreateinfo_spell_custom` table, ignoring.", raceMask.RawValue);
+src\server\game\Globals\ObjectMgr.cpp:4038: TC_LOG_ERROR("sql.sql", "Wrong class mask {} in `playercreateinfo_spell_custom` table, ignoring.", classMask);
+src\server\game\Globals\ObjectMgr.cpp:4075: QueryResult result = WorldDatabase.PQuery("SELECT raceMask, classMask, spell, createMode FROM playercreateinfo_cast_spell");
+src\server\game\Globals\ObjectMgr.cpp:4078: TC_LOG_INFO("server.loading", ">> Loaded 0 player create cast spells. DB table `playercreateinfo_cast_spell` is empty.");
+src\server\game\Globals\ObjectMgr.cpp:4093: TC_LOG_ERROR("sql.sql", "Wrong race mask {} in `playercreateinfo_cast_spell` table, ignoring.", raceMask.RawValue);
+src\server\game\Globals\ObjectMgr.cpp:4099: TC_LOG_ERROR("sql.sql", "Wrong class mask {} in `playercreateinfo_cast_spell` table, ignoring.", classMask);
+src\server\game\Globals\ObjectMgr.cpp:4105: TC_LOG_ERROR("sql.sql", "Uses invalid createMode {} in `playercreateinfo_cast_spell` table, ignoring.", playerCreateMode);
+src\server\game\Globals\ObjectMgr.cpp:4138: QueryResult result = WorldDatabase.Query("SELECT race, class, button, action, type FROM playercreateinfo_action");
+src\server\game\Globals\ObjectMgr.cpp:4142: TC_LOG_INFO("server.loading", ">> Loaded 0 player create actions. DB table `playercreateinfo_action` is empty.");
+src\server\game\Globals\ObjectMgr.cpp:4155: TC_LOG_ERROR("sql.sql", "Wrong race {} in `playercreateinfo_action` table, ignoring.", current_race);
+src\server\game\Globals\ObjectMgr.cpp:4162: TC_LOG_ERROR("sql.sql", "Wrong class {} in `playercreateinfo_action` table, ignoring.", current_class);
+src\server\game\Globals\ObjectMgr.cpp:4167: playerInfo->get()->action.push_back(PlayerCreateInfoAction(fields[2].GetUInt16(), fields[3].GetUInt32(), fields[4].GetUInt16()));
+src\server\game\Globals\ObjectMgr.h:629: struct PlayerCreateInfoItem
+src\server\game\Globals\ObjectMgr.h:631: PlayerCreateInfoItem(uint32 id, uint32 amount) : item_id(id), item_amount(amount) { }
+src\server\game\Globals\ObjectMgr.h:637: typedef std::vector<PlayerCreateInfoItem> PlayerCreateInfoItems;
+src\server\game\Globals\ObjectMgr.h:644: typedef std::vector<uint32> PlayerCreateInfoSpells;
+src\server\game\Globals\ObjectMgr.h:646: struct PlayerCreateInfoAction
+src\server\game\Globals\ObjectMgr.h:648: PlayerCreateInfoAction(uint8 _button, uint32 _action, uint8 _type) : button(_button), type(_type), action(_action) { }
+src\server\game\Globals\ObjectMgr.h:655: typedef std::vector<PlayerCreateInfoAction> PlayerCreateInfoActions;
+src\server\game\Globals\ObjectMgr.h:657: typedef std::vector<SkillRaceClassInfoEntry const*> PlayerCreateInfoSkills;
+src\server\game\Globals\ObjectMgr.h:672: PlayerCreateInfoItems item;
+src\server\game\Globals\ObjectMgr.h:673: PlayerCreateInfoSpells customSpells;
+src\server\game\Globals\ObjectMgr.h:674: PlayerCreateInfoSpells castSpells[size_t(PlayerCreateMode::Max)];
+src\server\game\Globals\ObjectMgr.h:675: PlayerCreateInfoActions action;
+src\server\game\Globals\ObjectMgr.h:676: PlayerCreateInfoSkills skills;
+src\server\game\Globals\ObjectMgr.h:1871: void PlayerCreateInfoAddItemHelper(uint32 race_, uint32 class_, uint32 itemId, int32 count);
+
+===== pattern: StartingExperience =====
+
+===== pattern: StartExperience =====
+
+===== pattern: StartingArea =====
+src\server\game\Server\Packets\MovementPackets.cpp:991: _worldPacket.WriteBit(SkipStartingArea);
+src\server\game\Server\Packets\MovementPackets.h:620: bool SkipStartingArea = false;
+src\server\game\DataStores\DBCEnums.h:345: BindToStartingArea                          = 0x000010,
+
+===== pattern: StartingZone =====
+
+===== pattern: StartZone =====
+
+===== pattern: StartMap =====
+
+===== pattern: StartPosition =====
+
+===== pattern: NewPlayerExperience =====
+
+===== pattern: Exile =====
+src\server\game\Handlers\AuthHandler.cpp:56: // This has the side effect of disabling Exile's Reach choice clientside without actually forcing character templates
+src\server\game\Handlers\AuthHandler.cpp:57: response.SuccessInfo->ForceCharacterTemplate = DisableMgr::IsDisabledFor(DISABLE_TYPE_MAP, 2175 /*Exile's Reach*/, nullptr);
+src\server\game\Handlers\CharacterHandler.cpp:1404: repMgr.SetOneFactionReputation(sFactionStore.LookupEntry(  54), 42999, false); // Gnomeregan Exiles
+src\server\game\DataStores\DB2Structure.h:2798: ID == 2175 ||   // Exiles Reach - NPE
+src\server\game\DataStores\DBCEnums.h:1966: CanFallbackToLearnedOnSkillLearn            = 0x80, // The skill is rewarded from a quest if player started on exile's reach
+src\server\scripts\ExilesReach\exiles_reach_script_loader.cpp:19: void AddSC_zone_exiles_reach();
+src\server\scripts\ExilesReach\exiles_reach_script_loader.cpp:23: void AddExilesReachScripts()
+src\server\scripts\ExilesReach\exiles_reach_script_loader.cpp:25: AddSC_zone_exiles_reach();
+src\server\scripts\ExilesReach\zone_exiles_reach.cpp:69: enum AttentionExilesReachData
+src\server\scripts\ExilesReach\zone_exiles_reach.cpp:75: class spell_attention_exiles_reach_tutorial : public AuraScript
+src\server\scripts\ExilesReach\zone_exiles_reach.cpp:89: AfterEffectRemove += AuraEffectRemoveFn(spell_attention_exiles_reach_tutorial::OnRemove, EFFECT_0, SPELL_AURA_MOD_ROOT, AURA_EFFECT_HANDLE_REAL);
+src\server\scripts\ExilesReach\zone_exiles_reach.cpp:324: struct npc_sparring_partner_exiles_reach : public ScriptedAI
+src\server\scripts\ExilesReach\zone_exiles_reach.cpp:326: npc_sparring_partner_exiles_reach(Creature* creature) : ScriptedAI(creature), _jumped(false), _actorIndex(0), _actorId(0), _path(0) { }
+src\server\scripts\ExilesReach\zone_exiles_reach.cpp:924: enum ExilesReachShipCrashData
+src\server\scripts\ExilesReach\zone_exiles_reach.cpp:934: class player_exiles_reach_ship_crash : public PlayerScript
+src\server\scripts\ExilesReach\zone_exiles_reach.cpp:937: player_exiles_reach_ship_crash() : PlayerScript("player_exiles_reach_ship_crash") { }
+src\server\scripts\ExilesReach\zone_exiles_reach.cpp:981: enum KnockedDownExilesReachData
+src\server\scripts\ExilesReach\zone_exiles_reach.cpp:987: class spell_knocked_down_exiles_reach_beach : public AuraScript
+src\server\scripts\ExilesReach\zone_exiles_reach.cpp:1001: AfterEffectRemove += AuraEffectRemoveFn(spell_knocked_down_exiles_reach_beach::OnRemove, EFFECT_0, SPELL_AURA_MOD_STUN, AURA_EFFECT_HANDLE_REAL);
+src\server\scripts\ExilesReach\zone_exiles_reach.cpp:1005: enum ExilesReachShipCrashBeachData
+src\server\scripts\ExilesReach\zone_exiles_reach.cpp:1073: enum ExilesReachCaptainsBeachData
+src\server\scripts\ExilesReach\zone_exiles_reach.cpp:1388: enum ExilesReachAllianceSurvivorsBeachData
+src\server\scripts\ExilesReach\zone_exiles_reach.cpp:1430: enum ExilesReachHordeSurvivorsBeachData
+src\server\scripts\ExilesReach\zone_exiles_reach.cpp:1525: enum ExilesReachMurlocsData
+src\server\scripts\ExilesReach\zone_exiles_reach.cpp:2052: struct npc_captain_abandoned_camp_exiles_reach : public ScriptedAI
+src\server\scripts\ExilesReach\zone_exiles_reach.cpp:2054: npc_captain_abandoned_camp_exiles_reach(Creature* creature) : ScriptedAI(creature) { }
+src\server\scripts\ExilesReach\zone_exiles_reach.cpp:4507: enum ExilesReachQuilboarData
+src\server\scripts\ExilesReach\zone_exiles_reach.cpp:4665: enum ExilesReachOgreOverseerData
+src\server\scripts\ExilesReach\zone_exiles_reach.cpp:7059: void AddSC_zone_exiles_reach()
+src\server\scripts\ExilesReach\zone_exiles_reach.cpp:7062: RegisterSpellScript(spell_attention_exiles_reach_tutorial);
+src\server\scripts\ExilesReach\zone_exiles_reach.cpp:7066: RegisterCreatureAI(npc_sparring_partner_exiles_reach);
+src\server\scripts\ExilesReach\zone_exiles_reach.cpp:7076: new player_exiles_reach_ship_crash();
+src\server\scripts\ExilesReach\zone_exiles_reach.cpp:7079: RegisterSpellScript(spell_knocked_down_exiles_reach_beach);
+src\server\scripts\ExilesReach\zone_exiles_reach.cpp:7108: new GenericCreatureScript<npc_captain_abandoned_camp_exiles_reach<QUEST_COOKING_MEAT_ALLIANCE, CONVERSATION_QUEST_COOKING_MEAT_ACCEPT_ALLIANCE>>("npc_captain_garrick_abandoned_camp");
+src\server\scripts\ExilesReach\zone_exiles_reach.cpp:7109: new GenericCreatureScript<npc_captain_abandoned_camp_exiles_reach<QUEST_COOKING_MEAT_HORDE, CONVERSATION_QUEST_COOKING_MEAT_ACCEPT_HORDE>>("npc_warlord_grimaxe_abandoned_camp");
+
+===== pattern: Tutorial =====
+src\server\game\Handlers\CharacterHandler.cpp:1152: SendTutorialsData();
+src\server\game\Handlers\CharacterHandler.cpp:1492: features.TutorialsEnabled = true;
+src\server\game\Handlers\CharacterHandler.cpp:1493: features.NPETutorialsEnabled = true;
+src\server\game\Handlers\CharacterHandler.cpp:1520: void WorldSession::HandleTutorialFlag(WorldPackets::Misc::TutorialSetFlag& packet)
+src\server\game\Handlers\CharacterHandler.cpp:1524: case TUTORIAL_ACTION_UPDATE:
+src\server\game\Handlers\CharacterHandler.cpp:1526: uint8 index = uint8(packet.TutorialBit >> 5);
+src\server\game\Handlers\CharacterHandler.cpp:1527: if (index >= MAX_ACCOUNT_TUTORIAL_VALUES)
+src\server\game\Handlers\CharacterHandler.cpp:1529: TC_LOG_ERROR("network", "CMSG_TUTORIAL_FLAG received bad TutorialBit {}.", packet.TutorialBit);
+src\server\game\Handlers\CharacterHandler.cpp:1532: uint32 flag = GetTutorialInt(index);
+src\server\game\Handlers\CharacterHandler.cpp:1533: flag |= (1 << (packet.TutorialBit & 0x1F));
+src\server\game\Handlers\CharacterHandler.cpp:1534: SetTutorialInt(index, flag);
+src\server\game\Handlers\CharacterHandler.cpp:1537: case TUTORIAL_ACTION_CLEAR:
+src\server\game\Handlers\CharacterHandler.cpp:1538: for (uint8 i = 0; i < MAX_ACCOUNT_TUTORIAL_VALUES; ++i)
+src\server\game\Handlers\CharacterHandler.cpp:1539: SetTutorialInt(i, 0xFFFFFFFF);
+src\server\game\Handlers\CharacterHandler.cpp:1541: case TUTORIAL_ACTION_RESET:
+src\server\game\Handlers\CharacterHandler.cpp:1542: for (uint8 i = 0; i < MAX_ACCOUNT_TUTORIAL_VALUES; ++i)
+src\server\game\Handlers\CharacterHandler.cpp:1543: SetTutorialInt(i, 0x00000000);
+src\server\game\Handlers\CharacterHandler.cpp:1546: TC_LOG_ERROR("network", "CMSG_TUTORIAL_FLAG received unknown TutorialAction {}.", packet.Action);
+src\server\game\Server\Packets\MiscPackets.cpp:190: WorldPacket const* WorldPackets::Misc::TutorialFlags::Write()
+src\server\game\Server\Packets\MiscPackets.cpp:192: _worldPacket.append(TutorialData, MAX_ACCOUNT_TUTORIAL_VALUES);
+src\server\game\Server\Packets\MiscPackets.cpp:197: void WorldPackets::Misc::TutorialSetFlag::Read()
+src\server\game\Server\Packets\MiscPackets.cpp:201: if (Action == TUTORIAL_ACTION_UPDATE)
+src\server\game\Server\Packets\MiscPackets.cpp:202: _worldPacket >> TutorialBit;
+src\server\game\Server\Packets\MiscPackets.h:230: class TutorialFlags : public ServerPacket
+src\server\game\Server\Packets\MiscPackets.h:233: TutorialFlags() : ServerPacket(SMSG_TUTORIAL_FLAGS, 32)
+src\server\game\Server\Packets\MiscPackets.h:235: std::memset(TutorialData, 0, sizeof(TutorialData));
+src\server\game\Server\Packets\MiscPackets.h:240: uint32 TutorialData[MAX_ACCOUNT_TUTORIAL_VALUES];
+src\server\game\Server\Packets\MiscPackets.h:243: class TutorialSetFlag final : public ClientPacket
+src\server\game\Server\Packets\MiscPackets.h:246: TutorialSetFlag(WorldPacket&& packet) : ClientPacket(CMSG_TUTORIAL, std::move(packet)) { }
+src\server\game\Server\Packets\MiscPackets.h:251: uint32 TutorialBit = 0;
+src\server\game\Server\Packets\SystemPackets.cpp:111: _worldPacket << Bits<1>(TutorialsEnabled);
+src\server\game\Server\Packets\SystemPackets.h:146: bool TutorialsEnabled                    = false;
+src\server\game\Server\Packets\SystemPackets.h:147: bool NPETutorialsEnabled                 = false;
+src\server\game\Entities\Player\Player.cpp:20313: GetSession()->SaveTutorialsData(trans);                 // changed only while character in game
+src\server\scripts\ExilesReach\zone_exiles_reach.cpp:75: class spell_attention_exiles_reach_tutorial : public AuraScript
+src\server\scripts\ExilesReach\zone_exiles_reach.cpp:89: AfterEffectRemove += AuraEffectRemoveFn(spell_attention_exiles_reach_tutorial::OnRemove, EFFECT_0, SPELL_AURA_MOD_ROOT, AURA_EFFECT_HANDLE_REAL);
+src\server\scripts\ExilesReach\zone_exiles_reach.cpp:931: SPELL_BEGIN_TUTORIAL            = 295600,
+src\server\scripts\ExilesReach\zone_exiles_reach.cpp:963: player->CastSpell(player, SPELL_BEGIN_TUTORIAL, true);
+src\server\scripts\ExilesReach\zone_exiles_reach.cpp:3851: SPELL_TUTORIAL_HEALTH_DNT           = 316840,
+src\server\scripts\ExilesReach\zone_exiles_reach.cpp:3900: player->CastSpell(player, SPELL_TUTORIAL_HEALTH_DNT);
+src\server\scripts\ExilesReach\zone_exiles_reach.cpp:4049: player->CastSpell(player, SPELL_TUTORIAL_HEALTH_DNT);
+src\server\scripts\ExilesReach\zone_exiles_reach.cpp:4184: // 316840 - Tutorial - Health (DNT)
+src\server\scripts\ExilesReach\zone_exiles_reach.cpp:4185: class spell_tutorial_health_dnt_proc_aura : public AuraScript
+src\server\scripts\ExilesReach\zone_exiles_reach.cpp:4201: DoCheckProc += AuraCheckProcFn(spell_tutorial_health_dnt_proc_aura::CheckProc);
+src\server\scripts\ExilesReach\zone_exiles_reach.cpp:4205: // 316841 - Tutorial - Health (DNT)
+src\server\scripts\ExilesReach\zone_exiles_reach.cpp:4206: class spell_tutorial_health_dnt : public SpellScript
+src\server\scripts\ExilesReach\zone_exiles_reach.cpp:4222: OnEffectHit += SpellEffectFn(spell_tutorial_health_dnt::HandleScript, EFFECT_0, SPELL_EFFECT_SCRIPT_EFFECT);
+src\server\scripts\ExilesReach\zone_exiles_reach.cpp:7062: RegisterSpellScript(spell_attention_exiles_reach_tutorial);
+src\server\scripts\ExilesReach\zone_exiles_reach.cpp:7132: RegisterSpellScript(spell_tutorial_health_dnt_proc_aura);
+src\server\scripts\ExilesReach\zone_exiles_reach.cpp:7133: RegisterSpellScript(spell_tutorial_health_dnt);
+
+===== pattern: FirstLogin =====
+src\server\game\Handlers\CharacterHandler.cpp:1353: bool firstLogin = pCurrChar->HasAtLoginFlag(AT_LOGIN_FIRST);
+src\server\game\Handlers\CharacterHandler.cpp:1354: if (firstLogin)
+src\server\game\Handlers\CharacterHandler.cpp:1461: sScriptMgr->OnPlayerLogin(pCurrChar, firstLogin);
+src\server\game\Server\Packets\CharacterPackets.cpp:141: FirstLogin = (atLoginFlags & AT_LOGIN_FIRST) != 0;
+src\server\game\Server\Packets\CharacterPackets.cpp:243: data << Bits<1>(charInfo.FirstLogin);
+src\server\game\Server\Packets\CharacterPackets.h:150: bool FirstLogin      = false;
+
+===== pattern: AtLogin =====
+src\server\game\Handlers\CharacterHandler.cpp:958: newChar->SetAtLoginFlag(AT_LOGIN_FIRST);              // First login
+src\server\game\Handlers\CharacterHandler.cpp:1315: if (pCurrChar->HasAtLoginFlag(AT_LOGIN_RESET_PET_TALENTS))
+src\server\game\Handlers\CharacterHandler.cpp:1339: if (pCurrChar->HasAtLoginFlag(AT_LOGIN_RESET_SPELLS))
+src\server\game\Handlers\CharacterHandler.cpp:1345: if (pCurrChar->HasAtLoginFlag(AT_LOGIN_RESET_TALENTS))
+src\server\game\Handlers\CharacterHandler.cpp:1353: bool firstLogin = pCurrChar->HasAtLoginFlag(AT_LOGIN_FIRST);
+src\server\game\Handlers\CharacterHandler.cpp:1356: pCurrChar->RemoveAtLoginFlag(AT_LOGIN_FIRST);
+src\server\game\Handlers\CharacterHandler.cpp:1654: uint16 atLoginFlags = fields[1].GetUInt16();
+src\server\game\Handlers\CharacterHandler.cpp:1656: if (!(atLoginFlags & AT_LOGIN_RENAME))
+src\server\game\Handlers\CharacterHandler.cpp:1662: atLoginFlags &= ~AT_LOGIN_RENAME;
+src\server\game\Handlers\CharacterHandler.cpp:1670: stmt->setUInt16(1, atLoginFlags);
+src\server\game\Handlers\CharacterHandler.cpp:1850: uint16 atLoginFlags = fields[4].GetUInt16();
+src\server\game\Handlers\CharacterHandler.cpp:1858: if (!(atLoginFlags & AT_LOGIN_CUSTOMIZE))
+src\server\game\Handlers\CharacterHandler.cpp:1871: atLoginFlags &= ~AT_LOGIN_CUSTOMIZE;
+src\server\game\Handlers\CharacterHandler.cpp:1914: /// Name Change and update atLogin flags
+src\server\game\Handlers\CharacterHandler.cpp:1918: stmt->setUInt16(1, atLoginFlags);
+src\server\game\Handlers\CharacterHandler.cpp:2140: uint16 atLoginFlags        = fields[0].GetUInt16();
+src\server\game\Handlers\CharacterHandler.cpp:2145: if (!(atLoginFlags & usedLoginFlag))
+src\server\game\Handlers\CharacterHandler.cpp:2228: // Name Change and update atLogin flags
+src\server\game\Handlers\CharacterHandler.cpp:2234: stmt->setUInt16(1, uint16((atLoginFlags | AT_LOGIN_RESURRECT) & ~usedLoginFlag));
+src\server\game\Server\Packets\CharacterPackets.cpp:112: uint32 atLoginFlags = fields[13].GetUInt16();
+src\server\game\Server\Packets\CharacterPackets.cpp:117: if (atLoginFlags & AT_LOGIN_RESURRECT)
+src\server\game\Server\Packets\CharacterPackets.cpp:123: if (atLoginFlags & AT_LOGIN_RENAME)
+src\server\game\Server\Packets\CharacterPackets.cpp:132: if (atLoginFlags & AT_LOGIN_CUSTOMIZE)
+src\server\game\Server\Packets\CharacterPackets.cpp:134: else if (atLoginFlags & AT_LOGIN_CHANGE_FACTION)
+src\server\game\Server\Packets\CharacterPackets.cpp:136: else if (atLoginFlags & AT_LOGIN_CHANGE_RACE)
+src\server\game\Server\Packets\CharacterPackets.cpp:141: FirstLogin = (atLoginFlags & AT_LOGIN_FIRST) != 0;
+src\server\game\Entities\Player\Player.cpp:210: m_atLoginFlags = AT_LOGIN_NONE;
+src\server\game\Entities\Player\Player.cpp:3546: if (HasAtLoginFlag(AT_LOGIN_RESET_TALENTS))
+src\server\game\Entities\Player\Player.cpp:3547: RemoveAtLoginFlag(AT_LOGIN_RESET_TALENTS, true);
+src\server\game\Entities\Player\Player.cpp:17835: m_atLoginFlags = fields.at_login;
+src\server\game\Entities\Player\Player.cpp:18173: if (HasAtLoginFlag(AT_LOGIN_RENAME))
+src\server\game\Entities\Player\Player.cpp:18703: if (IsAlive() || HasAtLoginFlag(AT_LOGIN_RESURRECT))
+src\server\game\Entities\Player\Player.cpp:18708: if (HasAtLoginFlag(AT_LOGIN_RESURRECT))
+src\server\game\Entities\Player\Player.cpp:18721: RemoveAtLoginFlag(AT_LOGIN_RESURRECT);
+src\server\game\Entities\Player\Player.cpp:19892: if (!ok && HasAtLoginFlag(AT_LOGIN_FIRST))
+src\server\game\Entities\Player\Player.cpp:20045: stmt->setUInt16(index++, (uint16)m_atLoginFlags);
+src\server\game\Entities\Player\Player.cpp:20201: stmt->setUInt16(index++, (uint16)m_atLoginFlags);
+src\server\game\Entities\Player\Player.cpp:24600: if (HasAtLoginFlag(AT_LOGIN_RESET_SPELLS))
+src\server\game\Entities\Player\Player.cpp:24601: RemoveAtLoginFlag(AT_LOGIN_RESET_SPELLS, true);
+src\server\game\Entities\Player\Player.cpp:27647: void Player::RemoveAtLoginFlag(AtLoginFlags flags, bool persist /*= false*/)
+src\server\game\Entities\Player\Player.cpp:27649: m_atLoginFlags &= ~flags;
+src\server\game\Entities\Player\Player.h:557: enum AtLoginFlags
+src\server\game\Entities\Player\Player.h:2612: bool HasAtLoginFlag(AtLoginFlags f) const { return (m_atLoginFlags & f) != 0; }
+src\server\game\Entities\Player\Player.h:2613: void SetAtLoginFlag(AtLoginFlags f) { m_atLoginFlags |= f; }
+src\server\game\Entities\Player\Player.h:2614: void RemoveAtLoginFlag(AtLoginFlags flags, bool persist = false);
+src\server\game\Entities\Player\Player.h:3091: uint32 m_atLoginFlags;
+
+===== pattern: RaceMask =====
+src\server\game\Handlers\CharacterHandler.cpp:516: if (race != RACE_NONE && !req->RaceMask.IsEmpty() && req->RaceMask.RawValue != -1 && !req->RaceMask.HasRace(race))
+src\server\game\Handlers\CharacterHandler.cpp:716: if (!HasPermission(rbac::RBAC_PERM_SKIP_CHECK_CHARACTER_CREATION_RACEMASK))
+src\server\game\Handlers\CharacterHandler.cpp:725: Trinity::RaceMask<uint64> raceMaskDisabled{ sWorld->GetUInt64Config(CONFIG_CHARACTER_CREATING_DISABLED_RACEMASK) };
+src\server\game\Handlers\CharacterHandler.cpp:726: if (raceMaskDisabled.HasRace(charCreate.CreateInfo->Race))
+src\server\game\Handlers\CharacterHandler.cpp:2164: if (!HasPermission(rbac::RBAC_PERM_SKIP_CHECK_CHARACTER_CREATION_RACEMASK))
+src\server\game\Handlers\CharacterHandler.cpp:2166: Trinity::RaceMask<uint64> raceMaskDisabled{ sWorld->GetUInt64Config(CONFIG_CHARACTER_CREATING_DISABLED_RACEMASK) };
+src\server\game\Handlers\CharacterHandler.cpp:2167: if (raceMaskDisabled.HasRace(factionChangeInfo->RaceID))
+src\server\game\Handlers\CharacterHandler.cpp:2500: Trinity::RaceMask<uint64> newRaceMask = (newTeamId == TEAM_ALLIANCE) ? RACEMASK_ALLIANCE : RACEMASK_HORDE;
+src\server\game\Handlers\CharacterHandler.cpp:2501: if (quest->GetAllowableRaces().RawValue != uint64(-1) && (quest->GetAllowableRaces() & newRaceMask).IsEmpty())
+src\server\game\Handlers\GuildHandler.cpp:559: rewardItem.RaceMask = rewards[i].RaceMask;
+src\server\game\Handlers\MiscHandler.cpp:169: // check if race matches racemask
+src\server\game\Server\Packets\CharacterPackets.h:26: #include "RaceMask.h"
+src\server\game\Server\Packets\GuildPackets.cpp:533: data << uint64(rewardItem.RaceMask.RawValue);
+src\server\game\Server\Packets\GuildPackets.h:690: Trinity::RaceMask<uint64> RaceMask = { 0 };
+src\server\game\Server\Packets\InspectPackets.h:25: #include "RaceMask.h"
+src\server\game\Server\Packets\QueryPackets.h:27: #include "RaceMask.h"
+src\server\game\Server\Packets\QuestPackets.h:165: Trinity::RaceMask<uint64> AllowableRaces = { UI64LIT(0xFFFFFFFFFFFFFFFF) };
+src\server\game\Server\Packets\WhoPackets.h:24: #include "RaceMask.h"
+src\server\game\Server\Packets\WhoPackets.h:70: Trinity::RaceMask<int64> RaceFilter = { SI64LIT(0) };
+src\server\game\Entities\Player\Player.cpp:24828: if (!ability->RaceMask.IsEmpty() && !ability->RaceMask.HasRace(race))
+src\server\game\Entities\Player\Player.cpp:25273: if (!_spell_idx->second->RaceMask.IsEmpty() && !_spell_idx->second->RaceMask.HasRace(race))
+src\server\game\Entities\Player\Player.h:1785: static bool IsValidRace(uint8 Race) { return Trinity::RaceMask<uint64>{ RACEMASK_ALL_PLAYABLE }.HasRace(Race); }
+src\server\game\Globals\ObjectMgr.cpp:3884: if (!characterLoadout->RaceMask.HasRace(raceIndex))
+src\server\game\Globals\ObjectMgr.cpp:3999: if (rcInfo->RaceMask.IsEmpty() || rcInfo->RaceMask.HasRace(raceIndex))
+src\server\game\Globals\ObjectMgr.cpp:4013: QueryResult result = WorldDatabase.PQuery("SELECT racemask, classmask, Spell FROM playercreateinfo_spell_custom");
+src\server\game\Globals\ObjectMgr.cpp:4026: Trinity::RaceMask<uint64> raceMask = { fields[0].GetUInt64() };
+src\server\game\Globals\ObjectMgr.cpp:4030: if (!raceMask.IsEmpty() && (raceMask & RACEMASK_ALL_PLAYABLE).IsEmpty())
+src\server\game\Globals\ObjectMgr.cpp:4032: TC_LOG_ERROR("sql.sql", "Wrong race mask {} in `playercreateinfo_spell_custom` table, ignoring.", raceMask.RawValue);
+src\server\game\Globals\ObjectMgr.cpp:4044: if (raceMask.IsEmpty() || raceMask.HasRace(raceIndex))
+src\server\game\Globals\ObjectMgr.cpp:4057: // else if (raceMask != 0 && classMask != 0)
+src\server\game\Globals\ObjectMgr.cpp:4058: //     TC_LOG_ERROR("sql.sql", "Racemask/classmask ({}/{}) combination was found containing an invalid race/class combination ({}/{}) in `{}` (Spell {}), ignoring.", raceMask, classMask, raceIndex, classIndex, tableName, spellId);
+src\server\game\Globals\ObjectMgr.cpp:4075: QueryResult result = WorldDatabase.PQuery("SELECT raceMask, classMask, spell, createMode FROM playercreateinfo_cast_spell");
+src\server\game\Globals\ObjectMgr.cpp:4086: Trinity::RaceMask<uint64> raceMask = { fields[0].GetUInt64() };
+src\server\game\Globals\ObjectMgr.cpp:4091: if (!raceMask.IsEmpty() && (raceMask & RACEMASK_ALL_PLAYABLE).IsEmpty())
+src\server\game\Globals\ObjectMgr.cpp:4093: TC_LOG_ERROR("sql.sql", "Wrong race mask {} in `playercreateinfo_cast_spell` table, ignoring.", raceMask.RawValue);
+src\server\game\Globals\ObjectMgr.cpp:4111: if (raceMask.IsEmpty() || raceMask.HasRace(raceIndex))
+src\server\game\Globals\ObjectMgr.cpp:4798: // AllowableRaces, can be -1/RACEMASK_ALL_PLAYABLE to allow any race
+src\server\game\Globals\ObjectMgr.cpp:4801: if (!qinfo->_allowableRaces.IsEmpty() && (qinfo->_allowableRaces & RACEMASK_ALL_PLAYABLE).IsEmpty())
+src\server\game\Globals\ObjectMgr.cpp:9084: (factionEntry->ReputationRaceMask[i].IsEmpty() ||
+src\server\game\Globals\ObjectMgr.cpp:9085: factionEntry->ReputationRaceMask[i].HasRace(race)))
+src\server\game\Globals\ObjectMgr.cpp:9280: QueryResult result = WorldDatabase.Query("SELECT level, raceMask, mailTemplateId, senderEntry FROM mail_level_reward");
+src\server\game\Globals\ObjectMgr.cpp:9295: Trinity::RaceMask<uint64> raceMask = { fields[1].GetUInt64() };
+src\server\game\Globals\ObjectMgr.cpp:9305: if ((raceMask & RACEMASK_ALL_PLAYABLE).IsEmpty())
+src\server\game\Globals\ObjectMgr.cpp:9307: TC_LOG_ERROR("sql.sql", "Table `mail_level_reward` has raceMask ({}) for level {} that not include any player races, ignoring.", raceMask.RawValue, level);
+src\server\game\Globals\ObjectMgr.cpp:9323: _mailLevelRewardStore[level].emplace_back(raceMask, mailTemplateId, senderEntry);
+src\server\game\Globals\ObjectMgr.h:34: #include "RaceMask.h"
+src\server\game\Globals\ObjectMgr.h:696: MailLevelReward() : raceMask({ 0 }), mailTemplateId(0), senderEntry(0) { }
+src\server\game\Globals\ObjectMgr.h:697: MailLevelReward(Trinity::RaceMask<uint64> _raceMask, uint32 _mailTemplateId, uint32 _senderEntry) : raceMask(_raceMask), mailTemplateId(_mailTemplateId), senderEntry(_senderEntry) { }
+src\server\game\Globals\ObjectMgr.h:699: Trinity::RaceMask<uint64> raceMask;
+src\server\game\Globals\ObjectMgr.h:1472: if (mailLevelReward.raceMask.HasRace(race))
+src\server\game\DataStores\DB2LoadInfo.h:887: { true, FT_LONG, "RaceMask" },
+src\server\game\DataStores\DB2LoadInfo.h:1082: { true, FT_LONG, "RaceMask" },
+src\server\game\DataStores\DB2LoadInfo.h:1769: { true, FT_LONG, "RaceMask" },
+src\server\game\DataStores\DB2LoadInfo.h:1855: { true, FT_LONG, "ReputationRaceMask1" },
+src\server\game\DataStores\DB2LoadInfo.h:1856: { true, FT_LONG, "ReputationRaceMask2" },
+src\server\game\DataStores\DB2LoadInfo.h:1857: { true, FT_LONG, "ReputationRaceMask3" },
+src\server\game\DataStores\DB2LoadInfo.h:1858: { true, FT_LONG, "ReputationRaceMask4" },
+src\server\game\DataStores\DB2LoadInfo.h:4065: { true, FT_LONG, "RaceMask" },
+src\server\game\DataStores\DB2LoadInfo.h:4730: { true, FT_LONG, "RaceMask" },
+src\server\game\DataStores\DB2LoadInfo.h:4770: { true, FT_LONG, "RaceMask" },
+src\server\game\DataStores\DB2Stores.cpp:2987: if (!skllRaceClassInfo->RaceMask.IsEmpty() && !(skllRaceClassInfo->RaceMask.HasRace(race)))
+src\server\game\DataStores\DB2Structure.h:24: #include "RaceMask.h"
+src\server\game\DataStores\DB2Structure.h:615: Trinity::RaceMask<int64> RaceMask;
+src\server\game\DataStores\DB2Structure.h:764: Trinity::RaceMask<int64> RaceMask;
+src\server\game\DataStores\DB2Structure.h:1528: Trinity::RaceMask<int64> RaceMask;
+src\server\game\DataStores\DB2Structure.h:1589: std::array<Trinity::RaceMask<int64>, 4> ReputationRaceMask;
+src\server\game\DataStores\DB2Structure.h:2392: Trinity::RaceMask<int64> AllowableRace;
+src\server\game\DataStores\DB2Structure.h:2431: Trinity::RaceMask<int64> AllowableRace;
+src\server\game\DataStores\DB2Structure.h:3045: Trinity::RaceMask<int64> RaceMask;
+src\server\game\DataStores\DB2Structure.h:3439: Trinity::RaceMask<int64> RaceMask;
+src\server\game\DataStores\DB2Structure.h:3471: Trinity::RaceMask<int64> RaceMask;
+
+===== pattern: GetRace =====
+src\server\game\Handlers\CharacterHandler.cpp:457: for (std::pair<uint8 const, RaceUnlockRequirement> const& requirement : sObjectMgr->GetRaceUnlockRequirements())
+src\server\game\Handlers\CharacterHandler.cpp:661: RaceUnlockRequirement const* raceExpansionRequirement = sObjectMgr->GetRaceUnlockRequirement(charCreate.CreateInfo->Race);
+src\server\game\Handlers\CharacterHandler.cpp:981: sCharacterCache->AddCharacterCacheEntry(newChar->GetGUID(), GetAccountId(), newChar->GetName(), newChar->GetNativeGender(), newChar->GetRace(), newChar->GetClass(), newChar->GetLevel(), false);
+src\server\game\Handlers\CharacterHandler.cpp:1218: if (PlayerInfo const* playerInfo = sObjectMgr->GetPlayerInfo(pCurrChar->GetRace(), pCurrChar->GetClass()))
+src\server\game\Handlers\CharacterHandler.cpp:1229: else if (sChrRacesStore.AssertEntry(pCurrChar->GetRace())->CinematicSequenceID)
+src\server\game\Handlers\CharacterHandler.cpp:1230: pCurrChar->SendCinematicStart(sChrRacesStore.AssertEntry(pCurrChar->GetRace())->CinematicSequenceID);
+src\server\game\Handlers\CharacterHandler.cpp:1303: if (pCurrChar->GetRace() == RACE_NIGHTELF && !pCurrChar->HasAura(20584))
+src\server\game\Handlers\CharacterHandler.cpp:1358: PlayerInfo const* info = sObjectMgr->GetPlayerInfo(pCurrChar->GetRace(), pCurrChar->GetClass());
+src\server\game\Handlers\CharacterHandler.cpp:1768: if (!ValidateAppearance(Races(_player->GetRace()), Classes(_player->GetClass()), Gender(packet.NewSex), customizations))
+src\server\game\Handlers\CharacterHandler.cpp:2703: else if (ChrRacesEntry const* raceEntry = sChrRacesStore.LookupEntry(_player->GetRace()))
+src\server\game\Handlers\MiscHandler.cpp:170: if (!request.RaceFilter.HasRace(target.GetRace()))
+src\server\game\Handlers\SkillHandler.cpp:108: SkillRaceClassInfoEntry const* rcEntry = sDB2Manager.GetSkillRaceClassInfo(packet.SkillLine, GetPlayer()->GetRace(), GetPlayer()->GetClass());
+src\server\game\Handlers\SpellHandler.cpp:502: mirrorImageComponentedData.RaceID = creator->GetRace();
+src\server\game\Server\Packets\InspectPackets.cpp:83: Race = player->GetRace();
+src\server\game\Server\Packets\QueryPackets.cpp:165: Race          = player->GetRace();
+src\server\game\Entities\Player\Player.cpp:603: GetName(), GetGUID().ToString(), itemId, GetRace(), GetClass(), msg);
+src\server\game\Entities\Player\Player.cpp:2289: sObjectMgr->GetPlayerLevelInfo(GetRace(), GetClass(), level, &info);
+src\server\game\Entities\Player\Player.cpp:2357: if (MailLevelReward const* mailReward = sObjectMgr->GetMailLevelReward(level, GetRace()))
+src\server\game\Entities\Player\Player.cpp:2424: sObjectMgr->GetPlayerLevelInfo(GetRace(), GetClass(), GetLevel(), &info);
+src\server\game\Entities\Player\Player.cpp:3085: if (SkillRaceClassInfoEntry const* rcInfo = sDB2Manager.GetSkillRaceClassInfo(spellLearnSkill->skill, GetRace(), GetClass()))
+src\server\game\Entities\Player\Player.cpp:3134: if (SkillRaceClassInfoEntry const* rcInfo = sDB2Manager.GetSkillRaceClassInfo(_spell_idx->second->SkillLine, GetRace(), GetClass()))
+src\server\game\Entities\Player\Player.cpp:3360: if (SkillRaceClassInfoEntry const* rcInfo = sDB2Manager.GetSkillRaceClassInfo(prevSkill->skill, GetRace(), GetClass()))
+src\server\game\Entities\Player\Player.cpp:4481: ChrRacesEntry const* raceEntry = sChrRacesStore.AssertEntry(GetRace());
+src\server\game\Entities\Player\Player.cpp:4568: corpse->SetRace(GetRace());
+src\server\game\Entities\Player\Player.cpp:4574: corpse->SetFactionTemplate(sChrRacesStore.AssertEntry(GetRace())->FactionID);
+src\server\game\Entities\Player\Player.cpp:5713: LearnSkillRewardedSpells(skillId, new_value, Races(GetRace()));
+src\server\game\Entities\Player\Player.cpp:5744: Races race = Races(GetRace());
+src\server\game\Entities\Player\Player.cpp:5753: SkillRaceClassInfoEntry const* rcEntry = sDB2Manager.GetSkillRaceClassInfo(pskill, GetRace(), GetClass());
+src\server\game\Entities\Player\Player.cpp:5777: if (sDB2Manager.GetSkillRaceClassInfo(skillLine->ID, GetRace(), GetClass()))
+src\server\game\Entities\Player\Player.cpp:5830: if (SkillRaceClassInfoEntry const* rcEntry = sDB2Manager.GetSkillRaceClassInfo(skillEntry->ParentSkillLineID, GetRace(), GetClass()))
+src\server\game\Entities\Player\Player.cpp:5844: LearnSkillRewardedSpells(id, newVal, Races(GetRace()));
+src\server\game\Entities\Player\Player.cpp:5958: if (SkillRaceClassInfoEntry const* rcEntry = sDB2Manager.GetSkillRaceClassInfo(skillEntry->ParentSkillLineID, GetRace(), GetClass()))
+src\server\game\Entities\Player\Player.cpp:6002: LearnSkillRewardedSpells(id, newVal, Races(GetRace()));
+src\server\game\Entities\Player\Player.cpp:6814: UpdateCriteria(CriteriaType::DeliverKillingBlowToRace, victim->GetRace());
+src\server\game\Entities\Player\Player.cpp:11336: if ((proto->GetAllowableClass() & GetClassMask()) == 0 || !proto->GetAllowableRace().HasRace(GetRace()))
+src\server\game\Entities\Player\Player.cpp:11389: if ((proto->GetAllowableClass() & GetClassMask()) == 0 || !proto->GetAllowableRace().HasRace(GetRace()))
+src\server\game\Entities\Player\Player.cpp:14325: ChrRacesEntry const* race = sChrRacesStore.AssertEntry(GetRace());
+src\server\game\Entities\Player\Player.cpp:15653: if (!qInfo->GetAllowableRaces().HasRace(GetRace()))
+src\server\game\Entities\Player\Player.cpp:17778: PlayerInfo const* info = sObjectMgr->GetPlayerInfo(GetRace(), GetClass());
+src\server\game\Entities\Player\Player.cpp:17781: TC_LOG_ERROR("entities.player.loading", "Player::LoadFromDB: Player ({}) has wrong race/class ({}/{}), can't load.", guid.ToString(), GetRace(), GetClass());
+src\server\game\Entities\Player\Player.cpp:17837: if (!GetSession()->ValidateAppearance(Races(GetRace()), Classes(GetClass()), fields.gender, MakeChrCustomizationChoiceRange(customizations)))
+src\server\game\Entities\Player\Player.cpp:17855: SetFactionForRace(GetRace());
+src\server\game\Entities\Player\Player.cpp:19847: PlayerInfo const* info = sObjectMgr->GetPlayerInfo(GetRace(), GetClass());
+src\server\game\Entities\Player\Player.cpp:19851: GetGUID().ToString(), GetName(), uint32(GetRace()), uint32(GetClass()));
+src\server\game\Entities\Player\Player.cpp:19908: if (!loc && GetRace() == RACE_PANDAREN_NEUTRAL)
+src\server\game\Entities\Player\Player.cpp:19978: stmt->setUInt8(index++, GetRace());
+src\server\game\Entities\Player\Player.cpp:20115: stmt->setUInt8(index++, GetRace());
+src\server\game\Entities\Player\Player.cpp:22903: ChrModelEntry const* model = sDB2Manager.GetChrModel(GetRace(), GetNativeGender());
+src\server\game\Entities\Player\Player.cpp:24654: PlayerInfo const* info = sObjectMgr->GetPlayerInfo(GetRace(), GetClass());
+src\server\game\Entities\Player\Player.cpp:24660: GetName(), GetGUID().ToString(), uint32(GetClass()), uint32(GetRace()), tspell);
+src\server\game\Entities\Player\Player.cpp:24671: PlayerInfo const* info = sObjectMgr->GetPlayerInfo(GetRace(), GetClass());
+src\server\game\Entities\Player\Player.cpp:25263: uint8 race  = GetRace();
+src\server\game\Entities\Player\Player.cpp:25281: if (!sDB2Manager.GetSkillRaceClassInfo(_spell_idx->second->SkillLine, GetRace(), GetClass()))
+src\server\game\Entities\Player\Player.cpp:26591: Races race = Races(GetRace());
+src\server\game\Entities\Player\Player.cpp:26683: if (SkillRaceClassInfoEntry const* rcEntry = sDB2Manager.GetSkillRaceClassInfo(skillEntry->ParentSkillLineID, GetRace(), GetClass()))
+src\server\game\Entities\Player\Player.h:1222: void InitTaxiNodesForLevel() { m_taxi.InitTaxiNodesForLevel(GetRace(), GetClass(), GetLevel()); }
+src\server\game\Globals\ObjectMgr.h:1747: std::unordered_map<uint8, RaceUnlockRequirement> const& GetRaceUnlockRequirements() const { return _raceUnlockRequirementStore; }
+src\server\game\Globals\ObjectMgr.h:1748: RaceUnlockRequirement const* GetRaceUnlockRequirement(uint8 race) const
+src\server\game\DataStores\DBCEnums.h:1393: TargetRace                                                          = 27,  // Target race is "{ChrRaces}"
+src\server\scripts\ExilesReach\zone_exiles_reach.cpp:626: if (std::string_view const* stringId = Trinity::Containers::MapGetValuePtr(ActorPetData, Races(player->GetRace())))
+
+===== pattern: ChrRaces =====
+src\server\game\Handlers\CharacterHandler.cpp:652: ChrRacesEntry const* raceEntry = sChrRacesStore.LookupEntry(charCreate.CreateInfo->Race);
+src\server\game\Handlers\CharacterHandler.cpp:718: if (raceEntry->GetFlags().HasFlag(ChrRacesFlag::NPCOnly))
+src\server\game\Handlers\CharacterHandler.cpp:1229: else if (sChrRacesStore.AssertEntry(pCurrChar->GetRace())->CinematicSequenceID)
+src\server\game\Handlers\CharacterHandler.cpp:1230: pCurrChar->SendCinematicStart(sChrRacesStore.AssertEntry(pCurrChar->GetRace())->CinematicSequenceID);
+src\server\game\Handlers\CharacterHandler.cpp:2703: else if (ChrRacesEntry const* raceEntry = sChrRacesStore.LookupEntry(_player->GetRace()))
+src\server\game\Entities\Player\Player.cpp:4481: ChrRacesEntry const* raceEntry = sChrRacesStore.AssertEntry(GetRace());
+src\server\game\Entities\Player\Player.cpp:4574: corpse->SetFactionTemplate(sChrRacesStore.AssertEntry(GetRace())->FactionID);
+src\server\game\Entities\Player\Player.cpp:6463: if (ChrRacesEntry const* rEntry = sChrRacesStore.LookupEntry(race))
+src\server\game\Entities\Player\Player.cpp:6481: if (ChrRacesEntry const* rEntry = sChrRacesStore.LookupEntry(race))
+src\server\game\Entities\Player\Player.cpp:6490: if (ChrRacesEntry const* rEntry = sChrRacesStore.LookupEntry(race))
+src\server\game\Entities\Player\Player.cpp:6501: ChrRacesEntry const* rEntry = sChrRacesStore.LookupEntry(race);
+src\server\game\Entities\Player\Player.cpp:14325: ChrRacesEntry const* race = sChrRacesStore.AssertEntry(GetRace());
+src\server\game\Entities\Player\Player.cpp:23795: if (sChrRacesStore.AssertEntry(race)->GetFlags().HasFlag(ChrRacesFlag::IsAlliedRace))
+src\server\game\Globals\ObjectMgr.cpp:3762: if (!sChrRacesStore.LookupEntry(current_race))
+src\server\game\Globals\ObjectMgr.cpp:4267: if (!sChrRacesStore.LookupEntry(race))
+src\server\game\Globals\ObjectMgr.cpp:10634: ChrRacesEntry const* raceEntry = sChrRacesStore.LookupEntry(raceID);
+src\server\game\Globals\ObjectMgr.cpp:10692: ChrRacesEntry const* raceEntry = sChrRacesStore.LookupEntry(raceID);
+src\server\game\DataStores\DB2LoadInfo.h:1142: { true, FT_INT, "ChrRacesID" },
+src\server\game\DataStores\DB2LoadInfo.h:1151: struct ChrRacesLoadInfo
+src\server\game\DataStores\DB2LoadInfo.h:1220: static constexpr DB2LoadInfo Instance{ Fields, 63, &ChrRacesMeta::Instance, HOTFIX_SEL_CHR_RACES };
+src\server\game\DataStores\DB2Metadata.h:2513: struct ChrRacesMeta
+src\server\game\DataStores\DB2Metadata.h:2574: struct ChrRacesCreateScreenIconMeta
+src\server\game\DataStores\DB2Metadata.h:2587: struct ChrRacesPingMeta
+src\server\game\DataStores\DB2Stores.cpp:109: DB2Storage<ChrRacesEntry>                       sChrRacesStore("ChrRaces.db2", &ChrRacesLoadInfo::Instance);
+src\server\game\DataStores\DB2Stores.cpp:719: LOAD_DB2(sChrRacesStore);
+src\server\game\DataStores\DB2Stores.cpp:1177: for (ChrRacesEntry const* chrRace : sChrRacesStore)
+src\server\game\DataStores\DB2Stores.cpp:1185: _chrModelsByRaceAndGender[{ uint8(raceModel->ChrRacesID), uint8(raceModel->Sex) }] = model;
+src\server\game\DataStores\DB2Stores.cpp:1189: std::vector<ChrCustomizationOptionEntry const*>& raceOptions = _chrCustomizationOptionsByRaceAndGender[{ uint8(raceModel->ChrRacesID), uint8(raceModel->Sex) }];
+src\server\game\DataStores\DB2Stores.cpp:1192: if (uint32 const* parentRace = Trinity::Containers::MapGetValuePtr(parentRaces, raceModel->ChrRacesID))
+src\server\game\DataStores\DB2Stores.cpp:1202: ShapeshiftFormModelData& data = _chrCustomizationChoicesForShapeshifts[{ uint8(raceModel->ChrRacesID), uint8(raceModel->Sex), shapeshiftOptionsForModel.second.second }];
+src\server\game\DataStores\DB2Stores.cpp:2132: ChrRacesEntry const* raceEntry = sChrRacesStore.LookupEntry(race);
+src\server\game\DataStores\DB2Stores.h:84: TC_GAME_API extern DB2Storage<ChrRacesEntry>                        sChrRacesStore;
+src\server\game\DataStores\DB2Structure.h:807: int32 ChrRacesID;
+src\server\game\DataStores\DB2Structure.h:813: struct ChrRacesEntry
+src\server\game\DataStores\DB2Structure.h:869: EnumFlag<ChrRacesFlag> GetFlags() const { return static_cast<ChrRacesFlag>(Flags); }
+src\server\game\DataStores\DBCEnums.h:339: enum class ChrRacesFlag : int32
+src\server\game\DataStores\DBCEnums.h:368: DEFINE_ENUM_FLAG(ChrRacesFlag);
+src\server\game\DataStores\DBCEnums.h:591: DeliverKillingBlowToRace                       = 53,  // Deliver a killing blow to a {ChrRaces}
+src\server\game\DataStores\DBCEnums.h:1391: PlayerRace                                                          = 25,  // Player race is "{ChrRaces}"
+src\server\game\DataStores\DBCEnums.h:1393: TargetRace                                                          = 27,  // Target race is "{ChrRaces}"
+src\server\game\DataStores\DBCEnums.h:1557: PlayerEffectiveRace                                                 = 191, /*NYI*/ // Player effective race is "{ChrRaces}"
+src\server\game\DataStores\DBCEnums.h:1558: TargetEffectiveRace                                                 = 192, /*NYI*/ // Target effective race is "{ChrRaces}"
+src\server\game\DataStores\DBCEnums.h:1618: PlayerVisibleRace                                                   = 252, // Player visible race is "{ChrRaces}"
+src\server\game\DataStores\DBCEnums.h:1619: TargetVisibleRace                                                   = 253, // Target visible race is "{ChrRaces}"
+src\server\game\DataStores\DBCEnums.h:2381: Race                                = 1,  // Race {$Is/Is Not} "{ChrRaces}"
+
+===== pattern: MapID =====
+src\server\game\Handlers\BattleGroundHandler.cpp:103: PVPDifficultyEntry const* bracketEntry = DB2Manager::GetBattlegroundBracketByLevel(bgTemplate->BattlemasterEntry->MapID[0], _player->GetLevel());
+src\server\game\Handlers\BattleGroundHandler.cpp:326: uint32 mapId = bgTemplate->BattlemasterEntry->MapID[0];
+src\server\game\Handlers\BattleGroundHandler.cpp:338: mapId = bg->GetMapId();
+src\server\game\Handlers\BattleGroundHandler.cpp:344: PVPDifficultyEntry const* bracketEntry = DB2Manager::GetBattlegroundBracketByLevel(mapId, _player->GetLevel());
+src\server\game\Handlers\BattleGroundHandler.cpp:504: PVPDifficultyEntry const* bracketEntry = DB2Manager::GetBattlegroundBracketByLevel(bgTemplate->BattlemasterEntry->MapID[0], _player->GetLevel());
+src\server\game\Handlers\BattleGroundHandler.cpp:540: PVPDifficultyEntry const* bracketEntry = DB2Manager::GetBattlegroundBracketByLevel(bgTemplate->BattlemasterEntry->MapID[0], _player->GetLevel());
+src\server\game\Handlers\CalendarHandler.cpp:91: lockoutInfo.MapID = lock->GetMapId();
+src\server\game\Handlers\CalendarHandler.cpp:534: TC_LOG_DEBUG("network", "CMSG_SET_SAVED_INSTANCE_EXTEND - MapId: {}, Difficulty: {}, ToggleExtend: {}", setSavedInstanceExtend.MapID, setSavedInstanceExtend.DifficultyID, setSavedInstanceExtend.Extend ? "On" : "Off");
+src\server\game\Handlers\CalendarHandler.cpp:537: if (_player->GetMapId() == uint32(setSavedInstanceExtend.MapID))
+src\server\game\Handlers\CalendarHandler.cpp:541: { uint32(setSavedInstanceExtend.MapID), Difficulty(setSavedInstanceExtend.DifficultyID) }, setSavedInstanceExtend.Extend);
+src\server\game\Handlers\CalendarHandler.cpp:548: calendarRaidLockoutUpdated.MapID = setSavedInstanceExtend.MapID;
+src\server\game\Handlers\CalendarHandler.cpp:562: calendarRaidLockoutAdded.MapID = int32(lock->GetMapId());
+src\server\game\Handlers\CalendarHandler.cpp:572: calendarRaidLockoutRemoved.MapID = int32(lock->GetMapId());
+src\server\game\Handlers\CharacterHandler.cpp:1158: loginVerifyWorld.MapID = pCurrChar->GetMapId();
+src\server\game\Handlers\CharacterHandler.cpp:1248: AreaTriggerStruct const* at = sObjectMgr->GetGoBackTrigger(pCurrChar->GetMapId());
+src\server\game\Handlers\CharacterHandler.cpp:1250: pCurrChar->TeleportTo(at->target_mapId, at->target_X, at->target_Y, at->target_Z, pCurrChar->GetOrientation());
+src\server\game\Handlers\CharacterHandler.cpp:2424: stmt->setUInt16(1, loc.GetMapId());
+src\server\game\Handlers\GroupHandler.cpp:90: if (invitingPlayer->GetInstanceId() != 0 && invitedPlayer->GetInstanceId() != 0 && invitingPlayer->GetInstanceId() != invitedPlayer->GetInstanceId() && invitingPlayer->GetMapId() == invitedPlayer->GetMapId())
+src\server\game\Handlers\GroupHandler.cpp:719: if (_player->GetMapId() != pingWorldPoint.MapID)
+src\server\game\Handlers\GroupHandler.cpp:724: broadcastPingWorldPoint.MapID = pingWorldPoint.MapID;
+src\server\game\Handlers\LFGHandler.cpp:279: lfgUpdateStatus.QueueMapID = sLFGMgr->GetDungeonMapId(_player->GetGUID());
+src\server\game\Handlers\MiscHandler.cpp:596: if (player->GetMapId() != at->target_mapId)
+src\server\game\Handlers\MiscHandler.cpp:603: uint32 corpseMap = player->GetCorpseLocation().GetMapId();
+src\server\game\Handlers\MiscHandler.cpp:606: if (corpseMap == at->target_mapId)
+src\server\game\Handlers\MiscHandler.cpp:619: TC_LOG_DEBUG("maps", "MAP: Player '{}' has corpse in instance {} and can enter.", player->GetName(), at->target_mapId);
+src\server\game\Handlers\MiscHandler.cpp:625: if (TransferAbortParams denyReason = Map::PlayerCannotEnter(at->target_mapId, player))
+src\server\game\Handlers\MiscHandler.cpp:630: TC_LOG_DEBUG("maps", "MAP: Player '{}' attempted to enter map with id {} which has no entry", player->GetName(), at->target_mapId);
+src\server\game\Handlers\MiscHandler.cpp:633: TC_LOG_DEBUG("maps", "MAP: Player '{}' attempted to enter instance map {} but the requested difficulty was not found", player->GetName(), at->target_mapId);
+src\server\game\Handlers\MiscHandler.cpp:636: TC_LOG_DEBUG("maps", "MAP: Player '{}' must be in a raid group to enter map {}", player->GetName(), at->target_mapId);
+src\server\game\Handlers\MiscHandler.cpp:640: TC_LOG_DEBUG("maps", "MAP: Player '{}' cannot enter instance map {} because their permanent bind is incompatible with their group's", player->GetName(), at->target_mapId);
+src\server\game\Handlers\MiscHandler.cpp:643: TC_LOG_DEBUG("maps", "MAP: Player '{}' cannot enter instance map {} because their permanent bind is incompatible with their group's", player->GetName(), at->target_mapId);
+src\server\game\Handlers\MiscHandler.cpp:646: TC_LOG_DEBUG("maps", "MAP: Player '{}' cannot enter instance map {} because he has exceeded the maximum number of instances per hour.", player->GetName(), at->target_mapId);
+src\server\game\Handlers\MiscHandler.cpp:653: TC_LOG_DEBUG("maps", "MAP: Player '{}' cannot enter instance map {} because instance is resetting.", player->GetName(), at->target_mapId);
+src\server\game\Handlers\MiscHandler.cpp:660: player->SendTransferAborted(at->target_mapId, denyReason.Reason, denyReason.Arg, denyReason.MapDifficultyXConditionId);
+src\server\game\Handlers\MiscHandler.cpp:664: if (player->GetCorpseLocation().GetMapId() == at->target_mapId)
+src\server\game\Handlers\MiscHandler.cpp:681: WorldSafeLocsEntry const* entranceLocation = player->GetInstanceEntrance(at->target_mapId);
+src\server\game\Handlers\MiscHandler.cpp:682: if (entranceLocation && player->GetMapId() != at->target_mapId)
+src\server\game\Handlers\MiscHandler.cpp:685: player->TeleportTo(at->target_mapId, at->target_X, at->target_Y, at->target_Z, at->target_Orientation, TELE_TO_NOT_LEAVE_TRANSPORT);
+src\server\game\Handlers\MovementHandler.cpp:71: MapEntry const* mEntry = sMapStore.LookupEntry(loc.Location.GetMapId());
+src\server\game\Handlers\MovementHandler.cpp:79: sMapMgr->FindMap(loc.Location.GetMapId(), *loc.InstanceId) :
+src\server\game\Handlers\MovementHandler.cpp:80: sMapMgr->CreateMap(loc.Location.GetMapId(), GetPlayer());
+src\server\game\Handlers\MovementHandler.cpp:87: TC_LOG_ERROR("network", "{} {} is still in world when teleported from map {} ({}) to new map {} ({})", player->GetGUID().ToString(), player->GetName(), oldMap->GetMapName(), oldMap->GetId(), newMap ? newMap->GetMapName() : "Unknown", loc.Location.GetMapId());
+src\server\game\Handlers\MovementHandler.cpp:96: TC_LOG_ERROR("network", "Map {} ({}) could not be created for player {} ({}), porting player to homebind", loc.Location.GetMapId(), newMap ? newMap->GetMapName() : "Unknown", player->GetGUID().ToString(), player->GetName());
+src\server\game\Handlers\MovementHandler.cpp:134: player->GetName(), player->GetGUID().ToString(), loc.Location.GetMapId(), newMap ? newMap->GetMapName() : "Unknown");
+src\server\game\Handlers\MovementHandler.cpp:194: if (player->GetCorpseLocation().GetMapId() == mEntry->ID)
+src\server\game\Handlers\MovementHandler.cpp:209: raidInstanceMessage.MapID = mEntry->ID;
+src\server\game\Handlers\MovementHandler.cpp:257: if (sMapStore.AssertEntry(loc.Location.GetMapId())->IsDungeon())
+src\server\game\Handlers\MovementHandler.cpp:260: updateLastInstance.MapID = loc.Location.GetMapId();
+src\server\game\Handlers\MovementHandler.cpp:265: packet.MapID = loc.Location.GetMapId();
+src\server\game\Handlers\MovementHandler.cpp:732: bool shouldTeleport = curDestNode && curDestNode->ContinentID != GetPlayer()->GetMapId();
+src\server\game\Handlers\QueryHandler.cpp:139: uint32 corpseMapID = corpseLocation.GetMapId();
+src\server\game\Handlers\QueryHandler.cpp:140: uint32 mapID = corpseLocation.GetMapId();
+src\server\game\Handlers\QueryHandler.cpp:146: if (mapID != player->GetMapId())
+src\server\game\Handlers\QueryHandler.cpp:149: if (MapEntry const* corpseMapEntry = sMapStore.LookupEntry(mapID))
+src\server\game\Handlers\QueryHandler.cpp:151: if (corpseMapEntry->IsDungeon() && corpseMapEntry->CorpseMapID >= 0)
+src\server\game\Handlers\QueryHandler.cpp:154: if (std::shared_ptr<TerrainInfo> entranceTerrain = sTerrainMgr.LoadTerrain(corpseMapEntry->CorpseMapID))
+src\server\game\Handlers\QueryHandler.cpp:156: mapID = corpseMapEntry->CorpseMapID;
+src\server\game\Handlers\QueryHandler.cpp:159: z = entranceTerrain->GetStaticHeight(player->GetPhaseShift(), mapID, x, y, MAX_HEIGHT);
+src\server\game\Handlers\QueryHandler.cpp:168: packet.MapID = corpseMapID;
+src\server\game\Handlers\QueryHandler.cpp:169: packet.ActualMapID = mapID;
+src\server\game\Handlers\TaxiHandler.cpp:56: uint32 nearest = sObjectMgr->GetNearestTaxiNode(unit->GetPositionX(), unit->GetPositionY(), unit->GetPositionZ(), unit->GetMapId(), player->GetTeam());
+src\server\game\Handlers\TaxiHandler.cpp:95: uint32 curloc = sObjectMgr->GetNearestTaxiNode(unit->GetPositionX(), unit->GetPositionY(), unit->GetPositionZ(), unit->GetMapId(), GetPlayer()->GetTeam());
+src\server\game\Handlers\TaxiHandler.cpp:129: uint32 curloc = sObjectMgr->GetNearestTaxiNode(unit->GetPositionX(), unit->GetPositionY(), unit->GetPositionZ(), unit->GetMapId(), GetPlayer()->GetTeam());
+src\server\game\Handlers\TaxiHandler.cpp:166: uint32 curloc = sObjectMgr->GetNearestTaxiNode(unit->GetPositionX(), unit->GetPositionY(), unit->GetPositionZ(), unit->GetMapId(), GetPlayer()->GetTeam());
+src\server\game\Handlers\TicketHandler.cpp:48: ticket->SetPosition(userFeedback.Header.MapID, userFeedback.Header.Position);
+src\server\game\Handlers\TicketHandler.cpp:60: ticket->SetPosition(userFeedback.Header.MapID, userFeedback.Header.Position);
+src\server\game\Handlers\TicketHandler.cpp:74: comp->SetPosition(packet.Header.MapID, packet.Header.Position);
+src\server\game\Server\Packets\BattlegroundPackets.cpp:194: _worldPacket << uint32(Mapid);
+src\server\game\Server\Packets\BattlegroundPackets.cpp:203: _worldPacket << uint32(Mapid);
+src\server\game\Server\Packets\BattlegroundPackets.cpp:372: _worldPacket << uint32(MapID);
+src\server\game\Server\Packets\BattlegroundPackets.h:197: uint32 Mapid = 0;
+src\server\game\Server\Packets\BattlegroundPackets.h:214: uint32 Mapid = 0;
+src\server\game\Server\Packets\BattlegroundPackets.h:500: uint32 MapID = 0;
+src\server\game\Server\Packets\CalendarPackets.cpp:40: data << int32(lockoutInfo.MapID);
+src\server\game\Server\Packets\CalendarPackets.cpp:232: _worldPacket >> MapID;
+src\server\game\Server\Packets\CalendarPackets.cpp:434: _worldPacket << int32(MapID);
+src\server\game\Server\Packets\CalendarPackets.cpp:444: _worldPacket << int32(MapID);
+src\server\game\Server\Packets\CalendarPackets.cpp:453: _worldPacket << int32(MapID);
+src\server\game\Server\Packets\CalendarPackets.h:177: int32 MapID = 0;
+src\server\game\Server\Packets\CalendarPackets.h:448: int32 MapID = 0;
+src\server\game\Server\Packets\CalendarPackets.h:491: int32 MapID = 0;
+src\server\game\Server\Packets\CalendarPackets.h:502: int32 MapID = 0;
+src\server\game\Server\Packets\CalendarPackets.h:514: int32 MapID = 0;
+src\server\game\Server\Packets\CharacterPackets.cpp:105: MapID             = int32(fields[7].GetUInt16());
+src\server\game\Server\Packets\CharacterPackets.cpp:209: data << int32(charInfo.MapID);
+src\server\game\Server\Packets\CharacterPackets.cpp:523: _worldPacket << int32(MapID);
+src\server\game\Server\Packets\CharacterPackets.cpp:550: _worldPacket >> MapID;
+src\server\game\Server\Packets\CharacterPackets.h:143: int32 MapID              = 0;
+src\server\game\Server\Packets\CharacterPackets.h:505: int32 MapID = -1;
+src\server\game\Server\Packets\CharacterPackets.h:591: int32 MapID = -1;
+src\server\game\Server\Packets\InstancePackets.cpp:23: _worldPacket << uint32(MapID);
+src\server\game\Server\Packets\InstancePackets.cpp:37: data << uint32(lockInfos.MapID);
+src\server\game\Server\Packets\InstancePackets.cpp:63: _worldPacket << uint32(MapID);
+src\server\game\Server\Packets\InstancePackets.cpp:70: _worldPacket << uint32(MapID);
+src\server\game\Server\Packets\InstancePackets.cpp:112: _worldPacket << uint32(MapID);
+src\server\game\Server\Packets\InstancePackets.h:35: uint32 MapID = 0;
+src\server\game\Server\Packets\InstancePackets.h:53: uint32 MapID = 0u;
+src\server\game\Server\Packets\InstancePackets.h:87: uint32 MapID = 0;
+src\server\game\Server\Packets\InstancePackets.h:97: uint32 MapID = 0;
+src\server\game\Server\Packets\InstancePackets.h:161: uint32 MapID = 0;
+src\server\game\Server\Packets\LFGPackets.cpp:206: _worldPacket << uint32(QueueMapID);
+src\server\game\Server\Packets\LFGPackets.h:231: uint32 QueueMapID = 0;
+src\server\game\Server\Packets\LootPackets.cpp:175: _worldPacket << int32(MapID);
+src\server\game\Server\Packets\LootPackets.h:225: int32 MapID = 0;
+src\server\game\Server\Packets\MiscPackets.cpp:24: _worldPacket << uint32(BindMapID);
+src\server\game\Server\Packets\MiscPackets.cpp:262: _worldPacket << MapID;
+src\server\game\Server\Packets\MiscPackets.cpp:461: _worldPacket << uint32(VisibleMapIDs.size() * 2);           // size in bytes
+src\server\game\Server\Packets\MiscPackets.cpp:462: for (uint16 visibleMapId : VisibleMapIDs)
+src\server\game\Server\Packets\MiscPackets.cpp:463: _worldPacket << uint16(visibleMapId);                   // Active terrain swap map id
+src\server\game\Server\Packets\MiscPackets.cpp:465: _worldPacket << uint32(PreloadMapIDs.size() * 2);           // size in bytes
+src\server\game\Server\Packets\MiscPackets.cpp:466: for (uint16 preloadMapId : PreloadMapIDs)
+src\server\game\Server\Packets\MiscPackets.cpp:467: _worldPacket << uint16(preloadMapId);                   // Inactive terrain swap map id
+src\server\game\Server\Packets\MiscPackets.h:50: uint32 BindMapID = 0;
+src\server\game\Server\Packets\MiscPackets.h:330: int32 MapID = 0;
+src\server\game\Server\Packets\MiscPackets.h:584: std::vector<uint16> PreloadMapIDs;
+src\server\game\Server\Packets\MiscPackets.h:586: std::vector<uint16> VisibleMapIDs;
+src\server\game\Server\Packets\MovementPackets.cpp:651: _worldPacket << int32(MapID);
+src\server\game\Server\Packets\MovementPackets.cpp:658: _worldPacket << int32(Ship->OriginMapID);
+src\server\game\Server\Packets\MovementPackets.cpp:671: _worldPacket << uint32(MapID);
+src\server\game\Server\Packets\MovementPackets.cpp:690: _worldPacket << int32(MapID);
+src\server\game\Server\Packets\MovementPackets.h:239: int32 OriginMapID = -1;     ///< Map id the player is currently on (before teleport)
+src\server\game\Server\Packets\MovementPackets.h:249: int32 MapID = -1;
+src\server\game\Server\Packets\MovementPackets.h:262: uint32 MapID = 0;
+src\server\game\Server\Packets\MovementPackets.h:282: int32 MapID = 0;
+src\server\game\Server\Packets\PartyPackets.cpp:573: _worldPacket << raidMarker->Location.GetMapId();
+src\server\game\Server\Packets\PartyPackets.cpp:765: _worldPacket >> MapID;
+src\server\game\Server\Packets\PartyPackets.cpp:774: _worldPacket << MapID;
+src\server\game\Server\Packets\PartyPackets.h:714: uint32 MapID = 0;
+src\server\game\Server\Packets\PartyPackets.h:728: uint32 MapID = 0;
+src\server\game\Server\Packets\QueryPackets.cpp:38: data << int32(questPOIBlobData.MapID);
+src\server\game\Server\Packets\QueryPackets.cpp:39: data << int32(questPOIBlobData.UiMapID);
+src\server\game\Server\Packets\QueryPackets.cpp:376: _worldPacket << ActualMapID;
+src\server\game\Server\Packets\QueryPackets.cpp:378: _worldPacket << MapID;
+src\server\game\Server\Packets\QueryPackets.h:271: int32 ActualMapID = 0;
+src\server\game\Server\Packets\QueryPackets.h:272: int32 MapID = 0;
+src\server\game\Server\Packets\ScenarioPackets.cpp:116: _worldPacket << int32(scenarioPOI.MapID);
+src\server\game\Server\Packets\ScenarioPackets.cpp:117: _worldPacket << int32(scenarioPOI.UiMapID);
+src\server\game\Server\Packets\SpellPackets.cpp:168: bool hasMapID = buffer.ReadBit();
+src\server\game\Server\Packets\SpellPackets.cpp:183: if (hasMapID)
+src\server\game\Server\Packets\SpellPackets.cpp:184: targetData.MapID = buffer.read<int32>();
+src\server\game\Server\Packets\SpellPackets.cpp:301: data.WriteBit(spellTargetData.MapID.has_value());
+src\server\game\Server\Packets\SpellPackets.cpp:317: if (spellTargetData.MapID)
+src\server\game\Server\Packets\SpellPackets.cpp:318: data << *spellTargetData.MapID;
+src\server\game\Server\Packets\SpellPackets.h:209: Optional<int32> MapID;
+src\server\game\Server\Packets\TicketPackets.cpp:24: data >> header.MapID;
+src\server\game\Server\Packets\TicketPackets.h:32: int32 MapID = 0;
+src\server\game\Server\Packets\WorldStatePackets.cpp:27: _worldPacket << int32(MapID);
+src\server\game\Server\Packets\WorldStatePackets.h:45: int32 MapID     = 0; ///< MapId
+src\server\game\Entities\Player\KillRewarder.cpp:235: bool const isDungeon = !_isPvP && sMapStore.LookupEntry(killer->GetMapId())->IsDungeon();
+src\server\game\Entities\Player\KillRewarder.cpp:239: bool const isRaid = !_isPvP && sMapStore.LookupEntry(killer->GetMapId())->IsRaid() && group->isRaidGroup();
+
+===== pattern: ZoneID =====
+src\server\game\Handlers\BattleGroundHandler.cpp:708: if (Battlefield* bf = sBattlefieldMgr->GetBattlefieldToZoneId(_player->GetMap(), _player->GetZoneId()))
+src\server\game\Handlers\ChannelHandler.cpp:36: AreaTableEntry const* zone = sAreaTableStore.LookupEntry(GetPlayer()->GetZoneId());
+src\server\game\Handlers\ChannelHandler.cpp:104: AreaTableEntry const* zone = sAreaTableStore.LookupEntry(GetPlayer()->GetZoneId());
+src\server\game\Handlers\CharacterHandler.cpp:2412: uint16 zoneId = 0;
+src\server\game\Handlers\CharacterHandler.cpp:2416: zoneId = 1519;
+src\server\game\Handlers\CharacterHandler.cpp:2421: zoneId = 1637;
+src\server\game\Handlers\CharacterHandler.cpp:2425: stmt->setUInt16(2, zoneId);
+src\server\game\Handlers\CharacterHandler.cpp:2431: Player::SavePositionInDB(loc, zoneId, factionChangeInfo->Guid, trans);
+src\server\game\Handlers\MiscHandler.cpp:175: if (std::find(whoRequest.Areas.begin(), whoRequest.Areas.end(), int32(target.GetZoneId())) == whoRequest.Areas.end())
+src\server\game\Handlers\MiscHandler.cpp:191: if (AreaTableEntry const* areaEntry = sAreaTableStore.LookupEntry(target.GetZoneId()))
+src\server\game\Handlers\MiscHandler.cpp:224: whoEntry.AreaID = target.GetZoneId();
+src\server\game\Handlers\MiscHandler.cpp:363: uint32 zoneId = _player->GetZoneId();
+src\server\game\Handlers\MiscHandler.cpp:367: auto range = sObjectMgr->GraveyardStore.equal_range(zoneId);
+src\server\game\Handlers\MiscHandler.cpp:381: zoneId, _player->GetGUID().ToString(), team);
+src\server\game\Handlers\MovementHandler.cpp:288: uint32 old_zone = plMover->GetZoneId();
+src\server\game\Server\Packets\CharacterPackets.cpp:104: ZoneID            = int32(fields[6].GetUInt16());
+src\server\game\Server\Packets\CharacterPackets.cpp:208: data << int32(charInfo.ZoneID);
+src\server\game\Server\Packets\CharacterPackets.h:142: int32 ZoneID             = 0;
+src\server\game\Server\Packets\ChatPackets.cpp:315: _worldPacket << int32(ZoneID);
+src\server\game\Server\Packets\ChatPackets.h:307: int32 ZoneID = 0;
+src\server\game\Server\Packets\PartyPackets.cpp:215: data << uint16(memberStats.ZoneID);
+src\server\game\Server\Packets\PartyPackets.cpp:626: MemberStats.ZoneID = player->GetZoneId();
+src\server\game\Server\Packets\PartyPackets.h:197: uint16 ZoneID = 0;
+src\server\game\Server\Packets\VignettePackets.cpp:27: data << uint32(vignetteData.ZoneID);
+src\server\game\Server\Packets\VignettePackets.h:32: uint32 ZoneID = 0;
+src\server\game\Server\Packets\WorldStatePackets.h:43: int32 AreaID    = 0; ///< ZoneId
+src\server\game\Entities\Player\Player.cpp:4854: if (Battlefield* bf = sBattlefieldMgr->GetBattlefieldToZoneId(GetMap(), GetZoneId()))
+src\server\game\Entities\Player\Player.cpp:7449: uint32 Player::GetZoneIdFromDB(ObjectGuid guid)
+src\server\game\Entities\Player\Player.cpp:7479: zone = sTerrainMgr.GetZoneId(PhasingHandler::GetEmptyPhaseShift(), map, posx, posy, posz);
+src\server\game\Entities\Player\Player.cpp:7629: guild->UpdateMemberData(this, GUILD_MEMBER_DATA_ZONEID, newZone);
+src\server\game\Entities\Player\Player.cpp:7641: if (vignette->ZoneID == newZone && Vignettes::CanSee(this, *vignette))
+src\server\game\Entities\Player\Player.cpp:7643: else if (vignette->ZoneID == oldZone)
+src\server\game\Entities\Player\Player.cpp:9122: else if (GetZoneId() == AREA_WINTERGRASP)
+src\server\game\Entities\Player\Player.cpp:9210: //        Some should keep the same value between different zoneIds and areaIds on the same map
+src\server\game\Entities\Player\Player.cpp:9211: void Player::SendInitWorldStates(uint32 zoneId, uint32 areaId)
+src\server\game\Entities\Player\Player.cpp:9215: TC_LOG_DEBUG("network", "Player::SendInitWorldStates: Sending SMSG_INIT_WORLD_STATES for Map: {}, Zone: {}", mapId, zoneId);
+src\server\game\Entities\Player\Player.cpp:9219: packet.AreaID = zoneId;
+src\server\game\Entities\Player\Player.cpp:16825: UpdateZoneDependentAuras(GetZoneId());
+src\server\game\Entities\Player\Player.cpp:18766: uint32 zoneId = GetZoneId();
+src\server\game\Entities\Player\Player.cpp:18778: if (Item* item = _LoadItem(trans, zoneId, timeDiff, fields))
+src\server\game\Entities\Player\Player.cpp:18981: Item* Player::_LoadItem(CharacterDatabaseTransaction trans, uint32 zoneId, uint32 timeDiff, Field* fields)
+src\server\game\Entities\Player\Player.cpp:18995: if (IsAlive() && item->IsLimitedToAnotherMapOrZone(GetMapId(), zoneId))
+src\server\game\Entities\Player\Player.cpp:18998: GetGUID().ToString(), GetName(), GetMapId(), item->GetGUID().ToString(), zoneId);
+src\server\game\Entities\Player\Player.cpp:19857: // SELECT mapId, zoneId, posX, posY, posZ, orientation FROM character_homebind WHERE guid = ?
+src\server\game\Entities\Player\Player.cpp:20202: stmt->setUInt16(index++, GetZoneId());
+src\server\game\Entities\Player\Player.cpp:21270: void Player::SavePositionInDB(WorldLocation const& loc, uint16 zoneId, ObjectGuid guid, CharacterDatabaseTransaction trans)
+src\server\game\Entities\Player\Player.cpp:21279: stmt->setUInt16(5, zoneId);
+src\server\game\Entities\Player\Player.cpp:25434: summonRequest.AreaID = summoner->GetZoneId();
+src\server\game\Entities\Player\Player.cpp:25544: return sOutdoorPvPMgr->GetOutdoorPvPToZoneId(GetMap(), GetZoneId());
+src\server\game\Entities\Player\Player.cpp:30206: AreaTableEntry const* zone = sAreaTableStore.LookupEntry(GetZoneId());
+src\server\game\Entities\Player\Player.h:1780: static uint32 GetZoneIdFromDB(ObjectGuid guid);
+src\server\game\Entities\Player\Player.h:1797: static void SavePositionInDB(WorldLocation const& loc, uint16 zoneId, ObjectGuid guid, CharacterDatabaseTransaction trans);
+src\server\game\Entities\Player\Player.h:2454: void SendInitWorldStates(uint32 zoneId, uint32 areaId);
+src\server\game\Entities\Player\Player.h:3223: Item* _LoadItem(CharacterDatabaseTransaction trans, uint32 zoneId, uint32 timeDiff, Field* fields);
+src\server\game\Entities\Player\SocialMgr.cpp:243: friendInfo.Area = target->GetZoneId();
+src\server\game\Globals\ObjectMgr.cpp:2377: uint32 zoneId = 0;
+src\server\game\Globals\ObjectMgr.cpp:2380: sTerrainMgr.GetZoneAndAreaId(phaseShift, zoneId, areaId, data.mapId, data.spawnPoint);
+src\server\game\Globals\ObjectMgr.cpp:2384: stmt->setUInt32(0, zoneId);
+src\server\game\Globals\ObjectMgr.cpp:2695: uint32 zoneId = 0;
+src\server\game\Globals\ObjectMgr.cpp:2698: sTerrainMgr.GetZoneAndAreaId(phaseShift, zoneId, areaId, data.mapId, data.spawnPoint);
+src\server\game\Globals\ObjectMgr.cpp:2702: stmt->setUInt32(0, zoneId);
+src\server\game\Globals\ObjectMgr.cpp:6802: uint32 zoneId = fields[1].GetUInt32();
+src\server\game\Globals\ObjectMgr.cpp:6811: AreaTableEntry const* areaEntry = sAreaTableStore.LookupEntry(zoneId);
+src\server\game\Globals\ObjectMgr.cpp:6814: TC_LOG_ERROR("sql.sql", "Table `graveyard_zone` has a record for non-existing Zone (ID: {}), skipped.", zoneId);
+src\server\game\Globals\ObjectMgr.cpp:6818: if (!AddGraveyardLink(safeLocId, zoneId, 0, false))
+src\server\game\Globals\ObjectMgr.cpp:6819: TC_LOG_ERROR("sql.sql", "Table `graveyard_zone` has a duplicate record for Graveyard (ID: {}) and Zone (ID: {}), skipped.", safeLocId, zoneId);
+src\server\game\Globals\ObjectMgr.cpp:6847: uint32 zoneId = sTerrainMgr.GetZoneId(conditionObject ? conditionObject->GetPhaseShift() : PhasingHandler::GetEmptyPhaseShift(), MapId, x, y, z);
+src\server\game\Globals\ObjectMgr.cpp:6849: if (!zoneId)
+src\server\game\Globals\ObjectMgr.cpp:6853: TC_LOG_ERROR("misc", "ZoneId not found for map {} coords ({}, {}, {})", MapId, x, y, z);
+src\server\game\Globals\ObjectMgr.cpp:6858: WorldSafeLocsEntry const* graveyard = GetClosestGraveyardInZone(location, team, conditionObject, zoneId);
+src\server\game\Globals\ObjectMgr.cpp:6859: AreaTableEntry const* zoneEntry = sAreaTableStore.AssertEntry(zoneId);
+src\server\game\Globals\ObjectMgr.cpp:6874: WorldSafeLocsEntry const* ObjectMgr::GetClosestGraveyardInZone(WorldLocation const& location, uint32 team, WorldObject* conditionObject, uint32 zoneId) const
+src\server\game\Globals\ObjectMgr.cpp:6887: GraveyardMapBounds range = GraveyardStore.equal_range(zoneId);
+src\server\game\Globals\ObjectMgr.cpp:6893: if (zoneId != 0) // zone == 0 can't be fixed, used by bliz for bugged zones
+src\server\game\Globals\ObjectMgr.cpp:6894: TC_LOG_ERROR("sql.sql", "Table `game_graveyard_zone` incomplete: Zone {} Team {} does not have a linked graveyard.", zoneId, team);
+src\server\game\Globals\ObjectMgr.cpp:7012: GraveyardData const* ObjectMgr::FindGraveyardData(uint32 id, uint32 zoneId) const
+src\server\game\Globals\ObjectMgr.cpp:7014: GraveyardMapBounds range = GraveyardStore.equal_range(zoneId);
+src\server\game\Globals\ObjectMgr.cpp:7090: bool ObjectMgr::AddGraveyardLink(uint32 id, uint32 zoneId, uint32 team, bool persist /*= true*/)
+src\server\game\Globals\ObjectMgr.cpp:7092: if (FindGraveyardData(id, zoneId))
+src\server\game\Globals\ObjectMgr.cpp:7099: GraveyardStore.insert(GraveyardContainer::value_type(zoneId, data));
+src\server\game\Globals\ObjectMgr.cpp:7107: stmt->setUInt32(1, zoneId);
+src\server\game\Globals\ObjectMgr.cpp:7116: conditionStmt->setUInt32(1, zoneId); // SourceGroup
+src\server\game\Globals\ObjectMgr.h:1230: WorldSafeLocsEntry const* GetClosestGraveyardInZone(WorldLocation const& location, uint32 team, WorldObject* conditionObject, uint32 zoneId) const;
+src\server\game\Globals\ObjectMgr.h:1231: bool AddGraveyardLink(uint32 id, uint32 zoneId, uint32 team, bool persist = true);
+src\server\game\DataStores\DB2Structure.h:1160: int32 ZoneID;
+

@@ -1,5 +1,5 @@
-﻿$root = "C:\Users\jmroz\OneDrive\Desktop\Projects\WoW Server Dragonflight"
-$bin = "C:\TCDF\runtime\bin"
+﻿$root = Split-Path -Parent $PSScriptRoot
+$bin = Join-Path $root "runtime\bin"
 $out = Join-Path $root "out.txt"
 
 "===== stop all WoW/TCDF processes =====" | Set-Content $out -Encoding UTF8
@@ -34,3 +34,5 @@ Get-Process -ErrorAction SilentlyContinue |
     Add-Content $out
 
 Get-Content $out
+
+

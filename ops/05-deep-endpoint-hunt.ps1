@@ -1,6 +1,5 @@
 ﻿$ErrorActionPreference = "Continue"
-
-$root = "C:\Users\jmroz\OneDrive\Desktop\Projects\WoW Server Dragonflight"
+$root = Split-Path -Parent $PSScriptRoot
 $out = Join-Path $root "out.txt"
 $client = "C:\Games\WoW 10.2.7 - Firestorm"
 $project = $root
@@ -255,3 +254,4 @@ $text | Set-Clipboard
 $text | Set-Content $out -Encoding UTF8
 
 "Copied deep endpoint hunt output to clipboard. Backup written to $out"
+

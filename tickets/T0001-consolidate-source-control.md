@@ -1,4 +1,4 @@
-﻿# 0001 — Consolidate source control and project baseline
+# T0001 - Consolidate source control and project baseline
 
 ## Summary
 

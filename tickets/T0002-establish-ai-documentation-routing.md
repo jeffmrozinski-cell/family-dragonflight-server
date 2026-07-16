@@ -1,4 +1,4 @@
-# 0002 — Establish AI documentation routing
+# T0002 - Establish AI documentation routing
 
 ## Summary
 
@@ -22,7 +22,7 @@ The TrinityCore source tree lives under:
 server\TrinityCore
 ```
 
-The user is actively developing an AI/dev VS Code plugin rather than consuming it as a packaged extension. For this project, “install the plugin” means creating a launcher/workflow that opens the plugin in a way that targets this WoW server workspace.
+The user is actively developing an AI/dev VS Code plugin rather than consuming it as a packaged extension. For this project, â€œinstall the pluginâ€ means creating a launcher/workflow that opens the plugin in a way that targets this WoW server workspace.
 
 The first AI documentation routing use case is the current gameplay behavior where units reset, evade, or return home too aggressively. This may relate to pathing, movement, threat, leash distance, evade logic, grid visibility, missing mmaps, creature AI, or combat state transitions.
 
@@ -91,7 +91,7 @@ The desired workflow is:
 5. Ask AI the real gameplay question.
 6. See whether the docs help route the investigation.
 
-The value of this ticket is proven if future AI sessions can answer “where should I look first?” without needing to rediscover the project from scratch.
+The value of this ticket is proven if future AI sessions can answer â€œwhere should I look first?â€ without needing to rediscover the project from scratch.
 
 ## Completion Notes
 
@@ -99,11 +99,11 @@ Initial AI documentation routing has been established.
 
 Created routing inventory:
 
-- `docs/source-inventory/0002-trinitycore-tree.txt`
-- `docs/source-inventory/0002-focused-file-list.txt`
-- `docs/source-inventory/0002-reset-evade-keyword-hits.txt`
-- `docs/source-inventory/0002-reset-evade-shortlist.txt`
-- `docs/source-inventory/0002-routing-test-result.md`
+- `docs/source-inventory/T0002-trinitycore-tree.txt`
+- `docs/source-inventory/T0002-focused-file-list.txt`
+- `docs/source-inventory/T0002-reset-evade-keyword-hits.txt`
+- `docs/source-inventory/T0002-reset-evade-shortlist.txt`
+- `docs/source-inventory/T0002-routing-test-result.md`
 
 Created initial routing summaries under:
 

@@ -1,4 +1,4 @@
-# 0003 — Build in-game ticket and message watcher
+# F0001 - Build in-game ticket and message watcher
 
 ## Summary
 
@@ -16,15 +16,15 @@ The desired workflow is:
 
 ```text id="1kxbj3"
 Player notices issue
-→ opens addon ticket UI
-→ selects Bug or Enhancement
-→ optionally includes current state
-→ chooses capture window, defaulting to 2 minutes
-→ clicks Submit
-→ timestamp is captured immediately
-→ player writes/finishes explanation
-→ addon emits structured message
-→ watcher creates Markdown ticket under tickets/
+â†’ opens addon ticket UI
+â†’ selects Bug or Enhancement
+â†’ optionally includes current state
+â†’ chooses capture window, defaulting to 2 minutes
+â†’ clicks Submit
+â†’ timestamp is captured immediately
+â†’ player writes/finishes explanation
+â†’ addon emits structured message
+â†’ watcher creates Markdown ticket under tickets/
 ```
 
 Important detail: the capture timestamp should be recorded when the player clicks the button, not after the player finishes typing the explanation. This allows the watcher to collect the previous 2 minutes of relevant data even if the player spends several minutes writing the ticket.
@@ -131,7 +131,7 @@ The first version can simply write detected errors to a local latest-errors file
 ## Proposed Bug Ticket Template
 
 ```text id="3osub2"
-# Bug — <short title>
+# F0001 - Build in-game ticket and message watcher
 
 ## Summary
 
@@ -166,7 +166,7 @@ The first version can simply write detected errors to a local latest-errors file
 ## Proposed Enhancement Ticket Template
 
 ```text id="onumkw"
-# Enhancement — <short title>
+# F0001 - Build in-game ticket and message watcher
 
 ## Summary
 

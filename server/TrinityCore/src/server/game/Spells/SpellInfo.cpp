@@ -632,7 +632,10 @@ int32 SpellEffectInfo::CalcBaseValue(WorldObject const* caster, Unit const* targ
             if (target && _spellInfo->HasAttribute(SPELL_ATTR8_USE_TARGETS_LEVEL_FOR_SPELL_SCALING))
                 level = target->GetLevel();
             else if (caster && caster->IsUnit())
-                level = caster->ToUnit()->GetLevel();
+            {
+                Unit const* casterUnit = caster->ToUnit();
+                level = target ? casterUnit->GetLevelForTarget(target) : casterUnit->GetLevel();
+            }
 
             value = sDB2Manager.EvaluateExpectedStat(stat, level, expansion, 0, CLASS_NONE, 0) * BasePoints / 100.0f;
         }

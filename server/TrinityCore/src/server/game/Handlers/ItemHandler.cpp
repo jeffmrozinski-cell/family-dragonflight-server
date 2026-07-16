@@ -17,6 +17,7 @@
 
 #include "WorldSession.h"
 #include "BattlePetMgr.h"
+#include "Bag.h"
 #include "Common.h"
 #include "Creature.h"
 #include "DatabaseEnv.h"
@@ -29,6 +30,10 @@
 #include "ObjectMgr.h"
 #include "Player.h"
 #include "World.h"
+
+#include <algorithm>
+#include <tuple>
+#include <vector>
 
 void WorldSession::HandleSplitItemOpcode(WorldPackets::Item::SplitItem& splitItem)
 {
@@ -1220,24 +1225,409 @@ void WorldSession::HandleUseCritterItem(WorldPackets::Item::UseCritterItem& useC
     _player->DestroyItem(item->GetBagSlot(), item->GetSlot(), true);
 }
 
+namespace
+{
+    struct BagSortEntry
+    {
+        ObjectGuid Guid;
+        uint32 ItemClass = 0;
+        uint32 ItemSubclass = 0;
+        uint32 Quality = 0;
+        uint32 ItemLevel = 0;
+        uint32 Entry = 0;
+        uint32 Count = 0;
+    };
+
+    using BagSortPositions = std::vector<uint16>;
+
+    bool IsSortableItem(Item const* item)
+    {
+        return item && !item->IsInTrade() && !item->m_lootGenerated;
+    }
+
+    BagSortEntry MakeBagSortEntry(Player* player, Item* item)
+    {
+        ItemTemplate const* itemTemplate = item->GetTemplate();
+
+        BagSortEntry entry;
+        entry.Guid = item->GetGUID();
+        entry.ItemClass = itemTemplate ? itemTemplate->GetClass() : 0;
+        entry.ItemSubclass = itemTemplate ? itemTemplate->GetSubClass() : 0;
+        entry.Quality = item->GetQuality();
+        entry.ItemLevel = item->GetItemLevel(player);
+        entry.Entry = item->GetEntry();
+        entry.Count = item->GetCount();
+        return entry;
+    }
+
+    bool BagSortEntryLess(BagSortEntry const& left, BagSortEntry const& right)
+    {
+        return std::tie(left.ItemClass, left.ItemSubclass, left.Quality, left.ItemLevel, left.Entry, left.Count, left.Guid) <
+            std::tie(right.ItemClass, right.ItemSubclass, right.Quality, right.ItemLevel, right.Entry, right.Count, right.Guid);
+    }
+
+    void AddBackpackPositions(Player* player, BagSortPositions& positions)
+    {
+        uint8 inventoryEnd = INVENTORY_SLOT_ITEM_START + player->GetInventorySlotCount();
+        for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < inventoryEnd; ++slot)
+            positions.push_back(uint16(INVENTORY_SLOT_BAG_0) << 8 | slot);
+    }
+
+    void AddBagPositions(Bag* bag, BagSortPositions& positions)
+    {
+        if (!bag)
+            return;
+
+        uint8 bagSlot = bag->GetSlot();
+        for (uint8 slot = 0; slot < bag->GetBagSize(); ++slot)
+            positions.push_back(uint16(bagSlot) << 8 | slot);
+    }
+
+    bool IsPlainContainer(Bag const* bag)
+    {
+        if (!bag)
+            return false;
+
+        ItemTemplate const* bagTemplate = bag->GetTemplate();
+        return bagTemplate &&
+            bagTemplate->GetClass() == ITEM_CLASS_CONTAINER &&
+            bagTemplate->GetSubClass() == ITEM_SUBCLASS_CONTAINER;
+    }
+
+    void ConsolidateStacks(Player* player, BagSortPositions const& positions)
+    {
+        for (std::size_t destinationIndex = 0; destinationIndex < positions.size(); ++destinationIndex)
+        {
+            Item* destination = player->GetItemByPos(positions[destinationIndex]);
+            if (!IsSortableItem(destination) || destination->GetCount() >= destination->GetMaxStackCount())
+                continue;
+
+            for (std::size_t sourceIndex = destinationIndex + 1; sourceIndex < positions.size(); ++sourceIndex)
+            {
+                Item* source = player->GetItemByPos(positions[sourceIndex]);
+                destination = player->GetItemByPos(positions[destinationIndex]);
+
+                if (!IsSortableItem(source) || !IsSortableItem(destination))
+                    continue;
+
+                if (destination->CanBeMergedPartlyWith(source->GetTemplate()) != EQUIP_ERR_OK)
+                    continue;
+
+                player->SwapItem(positions[sourceIndex], positions[destinationIndex]);
+
+                destination = player->GetItemByPos(positions[destinationIndex]);
+                if (!destination || destination->GetCount() >= destination->GetMaxStackCount())
+                    break;
+            }
+        }
+    }
+
+    uint16 FindItemPosition(Player* player, BagSortPositions const& positions, ObjectGuid const& guid)
+    {
+        for (uint16 position : positions)
+            if (Item* item = player->GetItemByPos(position))
+                if (item->GetGUID() == guid)
+                    return position;
+
+        return 0;
+    }
+
+    void SortPositionGroup(Player* player, BagSortPositions const& positions)
+    {
+        if (positions.empty())
+            return;
+
+        ConsolidateStacks(player, positions);
+
+        std::vector<BagSortEntry> entries;
+        entries.reserve(positions.size());
+
+        for (uint16 position : positions)
+            if (Item* item = player->GetItemByPos(position))
+                if (IsSortableItem(item))
+                    entries.push_back(MakeBagSortEntry(player, item));
+
+        std::sort(entries.begin(), entries.end(), BagSortEntryLess);
+
+        for (std::size_t index = 0; index < entries.size(); ++index)
+        {
+            uint16 targetPosition = positions[index];
+            Item* targetItem = player->GetItemByPos(targetPosition);
+
+            if (targetItem && targetItem->GetGUID() == entries[index].Guid)
+                continue;
+
+            uint16 sourcePosition = FindItemPosition(player, positions, entries[index].Guid);
+            if (!sourcePosition || sourcePosition == targetPosition)
+                continue;
+
+            player->SwapItem(sourcePosition, targetPosition);
+        }
+    }
+    BagSlotFlags GetItemPriorityFlag(Item const* item)
+    {
+        if (!item)
+            return BagSlotFlags::None;
+
+        ItemTemplate const* itemTemplate = item->GetTemplate();
+        if (!itemTemplate)
+            return BagSlotFlags::None;
+
+        if (itemTemplate->GetQuality() == ITEM_QUALITY_POOR)
+            return BagSlotFlags::PriorityJunk;
+
+        switch (itemTemplate->GetClass())
+        {
+            case ITEM_CLASS_WEAPON:
+            case ITEM_CLASS_ARMOR:
+                return BagSlotFlags::PriorityEquipment;
+            case ITEM_CLASS_CONSUMABLE:
+                return BagSlotFlags::PriorityConsumables;
+            case ITEM_CLASS_QUEST:
+                return BagSlotFlags::PriorityQuestItems;
+            case ITEM_CLASS_REAGENT:
+            case ITEM_CLASS_TRADE_GOODS:
+            case ITEM_CLASS_PROFESSION:
+                return BagSlotFlags::PriorityTradeGoods;
+            default:
+                break;
+        }
+
+        if (itemTemplate->IsCraftingReagent())
+            return BagSlotFlags::PriorityTradeGoods;
+
+        return BagSlotFlags::None;
+    }
+
+    struct CategorizedPosition
+    {
+        uint16 Position = 0;
+        EnumFlag<BagSlotFlags> Flags = BagSlotFlags::None;
+    };
+
+    using CategorizedPositions = std::vector<CategorizedPosition>;
+
+    void AddCategorizedBagPositions(Bag* bag, EnumFlag<BagSlotFlags> flags, CategorizedPositions& positions)
+    {
+        if (!bag)
+            return;
+
+        uint8 bagSlot = bag->GetSlot();
+        for (uint8 slot = 0; slot < bag->GetBagSize(); ++slot)
+            positions.push_back({ uint16((uint16(bagSlot) << 8) | uint16(slot)), flags });
+    }
+
+    void SortCategorizedPositions(Player* player, CategorizedPositions const& categorizedPositions)
+    {
+        BagSortPositions positions;
+        positions.reserve(categorizedPositions.size());
+
+        for (CategorizedPosition const& position : categorizedPositions)
+            positions.push_back(position.Position);
+
+        ConsolidateStacks(player, positions);
+
+        std::vector<BagSortEntry> entries;
+        entries.reserve(positions.size());
+
+        std::vector<bool> blockedPositions(categorizedPositions.size(), false);
+
+        for (std::size_t positionIndex = 0; positionIndex < categorizedPositions.size(); ++positionIndex)
+        {
+            if (Item* item = player->GetItemByPos(categorizedPositions[positionIndex].Position))
+            {
+                if (IsSortableItem(item))
+                    entries.push_back(MakeBagSortEntry(player, item));
+                else
+                    blockedPositions[positionIndex] = true;
+            }
+        }
+
+        std::sort(entries.begin(), entries.end(), BagSortEntryLess);
+
+        std::vector<int32> desiredEntryIndexes(categorizedPositions.size(), -1);
+        std::vector<bool> assignedEntries(entries.size(), false);
+
+        // First reserve each categorized slot for a matching item.
+        for (std::size_t positionIndex = 0; positionIndex < categorizedPositions.size(); ++positionIndex)
+        {
+            CategorizedPosition const& position = categorizedPositions[positionIndex];
+
+            if (blockedPositions[positionIndex] ||
+                position.Flags.AsUnderlyingType() == AsUnderlyingType(BagSlotFlags::None))
+                continue;
+
+            for (std::size_t entryIndex = 0; entryIndex < entries.size(); ++entryIndex)
+            {
+                if (assignedEntries[entryIndex])
+                    continue;
+
+                Item* item = player->GetItemByGuid(entries[entryIndex].Guid);
+                if (!item)
+                    continue;
+
+                BagSlotFlags itemFlag = GetItemPriorityFlag(item);
+                if (itemFlag != BagSlotFlags::None && position.Flags.HasFlag(itemFlag))
+                {
+                    desiredEntryIndexes[positionIndex] = int32(entryIndex);
+                    assignedEntries[entryIndex] = true;
+                    break;
+                }
+            }
+        }
+
+        auto assignRemainingEntries = [&](bool categorizedSlots)
+        {
+            for (std::size_t positionIndex = 0; positionIndex < categorizedPositions.size(); ++positionIndex)
+            {
+                bool hasCategory = categorizedPositions[positionIndex].Flags.AsUnderlyingType() != AsUnderlyingType(BagSlotFlags::None);
+                if (hasCategory != categorizedSlots ||
+                    blockedPositions[positionIndex] ||
+                    desiredEntryIndexes[positionIndex] != -1)
+                    continue;
+
+                for (std::size_t entryIndex = 0; entryIndex < entries.size(); ++entryIndex)
+                {
+                    if (assignedEntries[entryIndex])
+                        continue;
+
+                    desiredEntryIndexes[positionIndex] = int32(entryIndex);
+                    assignedEntries[entryIndex] = true;
+                    break;
+                }
+            }
+        };
+
+        // Unmatched items prefer ordinary slots, leaving spare categorized space available.
+        assignRemainingEntries(false);
+        assignRemainingEntries(true);
+
+        for (std::size_t positionIndex = 0; positionIndex < categorizedPositions.size(); ++positionIndex)
+        {
+            int32 desiredEntryIndex = desiredEntryIndexes[positionIndex];
+            if (desiredEntryIndex < 0)
+                continue;
+
+            uint16 targetPosition = categorizedPositions[positionIndex].Position;
+            ObjectGuid desiredGuid = entries[desiredEntryIndex].Guid;
+            Item* targetItem = player->GetItemByPos(targetPosition);
+
+            if (targetItem && targetItem->GetGUID() == desiredGuid)
+                continue;
+
+            uint16 sourcePosition = FindItemPosition(player, positions, desiredGuid);
+            if (!sourcePosition || sourcePosition == targetPosition)
+                continue;
+
+            player->SwapItem(sourcePosition, targetPosition);
+        }
+    }
+
+    void SortInventoryBags(Player* player)
+    {
+        CategorizedPositions generalPositions;
+
+        EnumFlag<BagSlotFlags> backpackFlags = BagSlotFlags::None;
+        uint8 inventoryEnd = INVENTORY_SLOT_ITEM_START + player->GetInventorySlotCount();
+        for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < inventoryEnd; ++slot)
+            generalPositions.push_back({ uint16((uint16(INVENTORY_SLOT_BAG_0) << 8) | uint16(slot)), backpackFlags });
+
+        std::vector<BagSortPositions> specialtyGroups;
+
+        for (uint8 bagSlot = INVENTORY_SLOT_BAG_START; bagSlot < INVENTORY_SLOT_BAG_END; ++bagSlot)
+        {
+            Bag* bag = player->GetBagByPos(bagSlot);
+            if (!bag)
+                continue;
+
+            uint32 bagIndex = bagSlot - INVENTORY_SLOT_BAG_START;
+            EnumFlag<BagSlotFlags> bagFlags = player->GetBagSlotFlags(bagIndex);
+
+            if (IsPlainContainer(bag))
+                AddCategorizedBagPositions(bag, bagFlags, generalPositions);
+            else
+            {
+                specialtyGroups.emplace_back();
+                AddBagPositions(bag, specialtyGroups.back());
+            }
+        }
+
+        SortCategorizedPositions(player, generalPositions);
+
+        for (BagSortPositions const& group : specialtyGroups)
+            SortPositionGroup(player, group);
+
+        for (uint8 bagSlot = REAGENT_BAG_SLOT_START; bagSlot < REAGENT_BAG_SLOT_END; ++bagSlot)
+        {
+            BagSortPositions reagentBagPositions;
+            AddBagPositions(player->GetBagByPos(bagSlot), reagentBagPositions);
+            SortPositionGroup(player, reagentBagPositions);
+        }
+    }
+
+    void SortBankStorage(Player* player)
+    {
+        CategorizedPositions generalPositions;
+
+        for (uint8 slot = BANK_SLOT_ITEM_START; slot < BANK_SLOT_ITEM_END; ++slot)
+            generalPositions.push_back({ uint16((uint16(INVENTORY_SLOT_BAG_0) << 8) | uint16(slot)), BagSlotFlags::None });
+
+        std::vector<BagSortPositions> specialtyGroups;
+
+        for (uint8 bagSlot = BANK_SLOT_BAG_START; bagSlot < BANK_SLOT_BAG_END; ++bagSlot)
+        {
+            Bag* bag = player->GetBagByPos(bagSlot);
+            if (!bag)
+                continue;
+
+            uint32 bagIndex = bagSlot - BANK_SLOT_BAG_START;
+            EnumFlag<BagSlotFlags> bagFlags = player->GetBankBagSlotFlags(bagIndex);
+
+            if (IsPlainContainer(bag))
+                AddCategorizedBagPositions(bag, bagFlags, generalPositions);
+            else
+            {
+                specialtyGroups.emplace_back();
+                AddBagPositions(bag, specialtyGroups.back());
+            }
+        }
+
+        SortCategorizedPositions(player, generalPositions);
+
+        for (BagSortPositions const& group : specialtyGroups)
+            SortPositionGroup(player, group);
+    }
+
+
+    void SortReagentBankStorage(Player* player)
+    {
+        BagSortPositions positions;
+        for (uint8 slot = REAGENT_SLOT_START; slot < REAGENT_SLOT_END; ++slot)
+            positions.push_back(uint16(INVENTORY_SLOT_BAG_0) << 8 | slot);
+
+        SortPositionGroup(player, positions);
+    }
+}
+
 void WorldSession::HandleSortBags(WorldPackets::Item::SortBags& /*sortBags*/)
 {
-    // TODO: Implement sorting
-    // Placeholder to prevent completely locking out bags clientside
+    SortInventoryBags(_player);
     SendPacket(WorldPackets::Item::BagCleanupFinished().Write());
 }
 
 void WorldSession::HandleSortBankBags(WorldPackets::Item::SortBankBags& /*sortBankBags*/)
 {
-    // TODO: Implement sorting
-    // Placeholder to prevent completely locking out bags clientside
+    if (CanUseBank())
+        SortBankStorage(_player);
+
     SendPacket(WorldPackets::Item::BagCleanupFinished().Write());
 }
 
 void WorldSession::HandleSortReagentBankBags(WorldPackets::Item::SortReagentBankBags& /*sortReagentBankBags*/)
 {
-    // TODO: Implement sorting
-    // Placeholder to prevent completely locking out bags clientside
+    if (CanUseBank() && _player->IsReagentBankUnlocked())
+        SortReagentBankStorage(_player);
+
     SendPacket(WorldPackets::Item::BagCleanupFinished().Write());
 }
 
@@ -1262,10 +1652,27 @@ void WorldSession::HandleChangeBagSlotFlag(WorldPackets::Item::ChangeBagSlotFlag
     if (changeBagSlotFlag.BagIndex >= _player->m_activePlayerData->BagSlotFlags.size())
         return;
 
+    uint32 const priorityMask =
+        AsUnderlyingType(BagSlotFlags::PriorityEquipment) |
+        AsUnderlyingType(BagSlotFlags::PriorityConsumables) |
+        AsUnderlyingType(BagSlotFlags::PriorityTradeGoods) |
+        AsUnderlyingType(BagSlotFlags::PriorityJunk) |
+        AsUnderlyingType(BagSlotFlags::PriorityQuestItems);
+
+    uint32 flags = _player->GetBagSlotFlags(changeBagSlotFlag.BagIndex).AsUnderlyingType();
+    uint32 changedFlag = AsUnderlyingType(changeBagSlotFlag.FlagToChange);
+
     if (changeBagSlotFlag.On)
-        _player->SetBagSlotFlag(changeBagSlotFlag.BagIndex, changeBagSlotFlag.FlagToChange);
+    {
+        if (changedFlag & priorityMask)
+            flags &= ~priorityMask;
+
+        flags |= changedFlag;
+    }
     else
-        _player->RemoveBagSlotFlag(changeBagSlotFlag.BagIndex, changeBagSlotFlag.FlagToChange);
+        flags &= ~changedFlag;
+
+    _player->ReplaceAllBagSlotFlags(changeBagSlotFlag.BagIndex, static_cast<BagSlotFlags>(flags));
 }
 
 void WorldSession::HandleChangeBankBagSlotFlag(WorldPackets::Item::ChangeBankBagSlotFlag const& changeBankBagSlotFlag)
@@ -1273,10 +1680,27 @@ void WorldSession::HandleChangeBankBagSlotFlag(WorldPackets::Item::ChangeBankBag
     if (changeBankBagSlotFlag.BagIndex >= _player->m_activePlayerData->BankBagSlotFlags.size())
         return;
 
+    uint32 const priorityMask =
+        AsUnderlyingType(BagSlotFlags::PriorityEquipment) |
+        AsUnderlyingType(BagSlotFlags::PriorityConsumables) |
+        AsUnderlyingType(BagSlotFlags::PriorityTradeGoods) |
+        AsUnderlyingType(BagSlotFlags::PriorityJunk) |
+        AsUnderlyingType(BagSlotFlags::PriorityQuestItems);
+
+    uint32 flags = _player->GetBankBagSlotFlags(changeBankBagSlotFlag.BagIndex).AsUnderlyingType();
+    uint32 changedFlag = AsUnderlyingType(changeBankBagSlotFlag.FlagToChange);
+
     if (changeBankBagSlotFlag.On)
-        _player->SetBankBagSlotFlag(changeBankBagSlotFlag.BagIndex, changeBankBagSlotFlag.FlagToChange);
+    {
+        if (changedFlag & priorityMask)
+            flags &= ~priorityMask;
+
+        flags |= changedFlag;
+    }
     else
-        _player->RemoveBankBagSlotFlag(changeBankBagSlotFlag.BagIndex, changeBankBagSlotFlag.FlagToChange);
+        flags &= ~changedFlag;
+
+    _player->ReplaceAllBankBagSlotFlags(changeBankBagSlotFlag.BagIndex, static_cast<BagSlotFlags>(flags));
 }
 
 void WorldSession::HandleSetBackpackAutosortDisabled(WorldPackets::Item::SetBackpackAutosortDisabled const& setBackpackAutosortDisabled)

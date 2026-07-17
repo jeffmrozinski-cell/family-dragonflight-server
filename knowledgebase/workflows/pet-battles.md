@@ -296,6 +296,35 @@ Opponent front pet: 3
 
 This temporary enablement is useful evidence even though the synthesized effect contract is not yet verified.
 
+## Verified Synthesized Swap-Effect Behavior
+
+Sending `SMSG_PET_BATTLE_INITIAL_UPDATE` followed by `SMSG_PET_BATTLE_FIRST_ROUND` with the two reconstructed swap effects produces:
+
+```text
+Player health:   zero
+Opponent health: zero
+Attack button:   disabled
+```
+
+No replacements-made packet was sent in this test.
+
+This verifies:
+
+- The two reconstructed swap effects cause the client to replace valid initial health with zero.
+- Those reconstructed effects do not reproduce the previously observed temporary attack enablement.
+- The current effect payload is invalid or incomplete and must not be retained as a valid front-pet swap contract.
+- The earlier temporary enablement depended on some packet detail not present in the reconstruction.
+
+The disproven effect payload used:
+
+```text
+AbilityEffectID: 0
+EffectType:      0
+Target type:     0
+Player PBOID:    0
+Opponent PBOID:  3
+```
+
 ## Current Experiment
 
 The next test sends:
@@ -305,21 +334,28 @@ SMSG_PET_BATTLE_INITIAL_UPDATE
 SMSG_PET_BATTLE_FIRST_ROUND
 ```
 
-The first-round packet again includes the two synthesized front-pet swap effects.
+The first-round packet contains zero effects.
 
-It does not send:
+The player first-round input flags change from:
 
 ```text
-SMSG_PET_BATTLE_REPLACEMENTS_MADE
+0x03
 ```
 
-This isolates whether the first-round swap effects reproduce the previously observed temporary attack enablement without any later replacements-made transition.
+to:
+
+```text
+0x00
+```
+
+No replacements-made packet is sent.
+
+This isolates whether the first-round player input flags are what keep the attack button disabled.
 
 Pending observations:
 
-- Whether health remains full or returns to zero
-- Whether the attack button becomes enabled, even temporarily
-- When the button becomes disabled again
+- Whether both pets remain at full health
+- Whether the attack button becomes enabled
 - Whether the client sends `CMSG_PET_BATTLE_INPUT`
 
 ## Current Limitations

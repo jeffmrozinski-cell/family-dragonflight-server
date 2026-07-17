@@ -383,34 +383,67 @@ This verifies:
 
 The donor initial-update implementation also uses `CurPetBattleState = 1`, so that field is not changed in the next test.
 
-## Current Experiment
+## Verified Round-Timer Behavior
 
-The previous normal first round sent:
-
-```text
-RoundTimeSecs[0] = 0
-RoundTimeSecs[1] = 0
-```
-
-The next test changes only the player round timer to:
+Sending the normal first round with:
 
 ```text
+NextPetBattleState = 2
 RoundTimeSecs[0] = 30
 ```
 
-The packet sequence remains:
+produces the same result as a zero-second timer:
+
+```text
+Player health:   full
+Opponent health: full
+Attack button:   enabled for approximately one second
+Client input:    no CMSG_PET_BATTLE_INPUT observed
+```
+
+This verifies:
+
+- The one-second input loss is not caused by `RoundTimeSecs[0] = 0`.
+- A 30-second player timer does not keep the attack button enabled.
+- The client never sent a pet-battle input packet during the brief enabled window.
+
+## Current Experiment
+
+The normal first round successfully enables attack briefly using:
+
+```text
+NextPetBattleState = 2
+```
+
+Earlier replacements-made packets used:
+
+```text
+NextPetBattleState = 0
+```
+
+The next test sends:
 
 ```text
 SMSG_PET_BATTLE_INITIAL_UPDATE
 SMSG_PET_BATTLE_FIRST_ROUND
+SMSG_PET_BATTLE_REPLACEMENTS_MADE
 ```
 
-Both player input flags remain `0x00`, `NextPetBattleState` remains `2`, the first round has zero effects, and no replacements-made packet is sent.
+Both round packets advertise:
+
+```text
+NextPetBattleState = 2
+Player input flags = 0x00
+Opponent input flags = 0x07
+```
+
+The replacements-made packet is sent after 1800 ms. Both packets contain zero effects.
 
 Pending observations:
 
 - Whether both pets remain at full health
-- Whether attack stays enabled longer than one second
+- Whether attack disables and then re-enables after 1800 ms
+- Whether attack remains enabled after replacements-made
 - Whether clicking attack sends `CMSG_PET_BATTLE_INPUT`
 ## Current Limitations
 

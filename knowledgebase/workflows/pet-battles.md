@@ -407,26 +407,14 @@ This verifies:
 - A 30-second player timer does not keep the attack button enabled.
 - The client never sent a pet-battle input packet during the brief enabled window.
 
-## Current Experiment
+## Verified Normal Replacements-Made Behavior
 
-The normal first round successfully enables attack briefly using:
-
-```text
-NextPetBattleState = 2
-```
-
-Earlier replacements-made packets used:
-
-```text
-NextPetBattleState = 0
-```
-
-The next test sends:
+The working opening sequence is:
 
 ```text
 SMSG_PET_BATTLE_INITIAL_UPDATE
 SMSG_PET_BATTLE_FIRST_ROUND
-SMSG_PET_BATTLE_REPLACEMENTS_MADE
+SMSG_PET_BATTLE_REPLACEMENTS_MADE after 1800 ms
 ```
 
 Both round packets advertise:
@@ -435,16 +423,47 @@ Both round packets advertise:
 NextPetBattleState = 2
 Player input flags = 0x00
 Opponent input flags = 0x07
+Player round time = 30 seconds
+Effects = 0
 ```
 
-The replacements-made packet is sent after 1800 ms. Both packets contain zero effects.
+Observed behavior:
 
-Pending observations:
+```text
+Player health:   full
+Opponent health: full
+Attack:          initially enabled
+Attack:          briefly disabled
+Attack:          re-enabled after replacements-made
+```
 
-- Whether both pets remain at full health
-- Whether attack disables and then re-enables after 1800 ms
-- Whether attack remains enabled after replacements-made
-- Whether clicking attack sends `CMSG_PET_BATTLE_INPUT`
+This verifies:
+
+- `NextPetBattleState = 2` must be preserved in replacements-made to restore the actionable round.
+- A normal replacements-made packet reliably re-enables attack after the client briefly disables it.
+- No synthesized swap effects are required for attack availability.
+- The player can click the re-enabled attack button.
+
+No `CMSG_PET_BATTLE_INPUT` was observed in the current server logs after the click.
+
+## Current Experiment
+
+Before implementing round resolution, inspect the exact client-opcode path for:
+
+```text
+CMSG_PET_BATTLE_INPUT
+```
+
+Confirm:
+
+- The numeric opcode registered for build 10.2.7.55664
+- The opcode-table handler registration
+- The `WorldSession` declaration
+- The packet parser fields and serialization order
+- The first log statement inside the handler
+- Whether the collector includes all relevant input-handler messages
+
+Do not infer that the client sent no packet until the registration and logging path are verified.
 ## Current Limitations
 
 - Attack remains disabled in the latest documented test

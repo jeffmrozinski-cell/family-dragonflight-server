@@ -342,24 +342,50 @@ This verifies:
 
 The attack-button result was not recorded explicitly in the log output and remains part of the next test.
 
+## Verified Initial and First-Round Input Flags
+
+Sending both the initial update and an empty first-round packet with player input flags `0x00` produces:
+
+```text
+Player health:   full
+Opponent health: full
+Attack button:   disabled
+```
+
+This verifies:
+
+- Player input flags `0x00` in both packets preserve valid pet health.
+- Clearing the lock bits in both packets is not sufficient to enable the attack button.
+- The remaining input lock is controlled by another round-state field or missing protocol detail.
+
 ## Current Experiment
 
-The next test sends:
+The donor implementation defines the normal round result as:
+
+```text
+PET_BATTLE_ROUND_RESULT_NORMAL = 2
+```
+
+All reconstructed first-round packets have so far sent:
+
+```text
+NextPetBattleState = 0
+```
+
+The next test changes only the first-round value to:
+
+```text
+NextPetBattleState = 2
+```
+
+The packet sequence remains:
 
 ```text
 SMSG_PET_BATTLE_INITIAL_UPDATE
 SMSG_PET_BATTLE_FIRST_ROUND
 ```
 
-Both packets advertise player input flags:
-
-```text
-0x00
-```
-
-The first-round packet contains zero effects, and no replacements-made packet is sent.
-
-This isolates whether the initial update input flags `0x03` were preserving the client-side input lock.
+Both player input flags remain `0x00`, the first round has zero effects, and no replacements-made packet is sent.
 
 Pending observations:
 

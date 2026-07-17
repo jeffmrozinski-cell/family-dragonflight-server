@@ -1,0 +1,266 @@
+---
+title: Pet Battles
+type: workflow
+status: current
+related:
+  - Build Worldserver
+  - Deploy Runtime Binaries
+tickets: []
+---
+
+# Pet Battles
+
+This workflow preserves verified Dragonflight 10.2.7 pet-battle protocol findings, disproven assumptions, and current experiments.
+
+## Current Test Path
+
+The current test begins through Audrey Burnhep:
+
+```text
+Creature entry: 63596
+Gossip action: GOSSIP_ACTION_INFO_DEF + 100
+```
+
+The player must have an unlocked battle-pet slot 0 containing a valid pet.
+
+The current test opponent is:
+
+```text
+Species: 75
+Creature: 7565
+Display: 1206
+```
+
+## Build and Deployment
+
+Build from:
+
+```text
+server\build-vs2022-local
+```
+
+Build with:
+
+```powershell
+cmake --build `
+  "$env:USERPROFILE\Projects\WoW Server Dragonflight\server\build-vs2022-local" `
+  --config RelWithDebInfo `
+  --target worldserver `
+  --parallel 4
+```
+
+Expected build output:
+
+```text
+server\build-vs2022-local\bin\RelWithDebInfo\worldserver.exe
+```
+
+Runtime executable:
+
+```text
+runtime\bin\worldserver.exe
+```
+
+A successful build does not deploy automatically.
+
+Before interpreting a runtime test, verify that the build and runtime executable SHA-256 hashes match.
+
+## Diagnostic Command
+
+Use:
+
+```powershell
+get-logs
+```
+
+The command runs:
+
+```text
+ops\get-pet-battle-logs.ps1
+```
+
+The collector writes consolidated output to project-root `out.txt` and reports:
+
+- Build and runtime executable hashes
+- Recent pet-battle server log lines
+- Running worldserver path and PID
+- Repository status
+- Server processes and listening ports
+
+## Verified Packet Path
+
+The Audrey test path successfully sends:
+
+```text
+SMSG_PET_BATTLE_INITIAL_UPDATE
+SMSG_PET_BATTLE_FIRST_ROUND
+SMSG_PET_BATTLE_REPLACEMENTS_MADE
+```
+
+The replacements-made packet is scheduled through the player event processor after:
+
+```text
+1800 ms
+```
+
+The delayed callback executes reliably while the player remains in the world with an active session.
+
+The event is owned by the same player whose pointer is captured. Do not replace this with `ObjectAccessor::FindPlayer()` merely to re-resolve that player.
+
+## Verified State IDs
+
+The client protocol uses:
+
+```text
+Power:      18
+Stamina:    19
+Speed:      20
+CritChance: 40
+Accuracy:   41
+```
+
+Looking up the expected names through `BattlePetStateEntry::LuaName` returned zero for all five states in this build.
+
+Use the verified protocol IDs directly.
+
+## Verified Stat Representation
+
+The pet state map requires raw scaled combat states rather than journal display values.
+
+For species 75, breed 5, quality 2, level 1:
+
+```text
+Raw power:   1020
+Raw stamina: 900
+Raw speed:   1200
+```
+
+The corresponding journal display values are:
+
+```text
+Power:     10
+MaxHealth: 145
+Speed:     12
+```
+
+The current TrinityCore display calculations are:
+
+```text
+Power     = round(raw power / 100)
+MaxHealth = round(raw stamina / 20) + 100
+Speed     = round(raw speed / 100)
+```
+
+Raw combat states are assembled from:
+
+```text
+sBattlePetBreedStateStore
+sBattlePetSpeciesStateStore
+sBattlePetBreedQualityStore
+```
+
+Calculation:
+
+```text
+(breed state + species state) * quality multiplier * level
+```
+
+## DB2 and Hotfix Data
+
+The hotfix SQL tables may be empty while the corresponding in-memory DB2 stores are populated.
+
+Empty rows in these tables do not prove that pet data is unavailable:
+
+```text
+battle_pet_breed_state
+battle_pet_species_state
+battle_pet_breed_quality
+```
+
+Use the loaded DB2 stores when validating runtime values.
+
+## Verified Ability Resolution
+
+At level 1, species 75 currently resolves:
+
+```text
+Ability slot 0: 110
+Ability slot 1: 0
+Ability slot 2: 0
+```
+
+The temporary battle selects the first unlocked ability found for each slot.
+
+This does not yet implement journal-selected alternate abilities.
+
+## Disproven Assumptions
+
+### Delayed replacements-made alone unlocks input
+
+Sending `SMSG_PET_BATTLE_REPLACEMENTS_MADE` after 1800 ms does not by itself enable the attack button.
+
+Timing alone is not the complete input-unlock contract.
+
+### Journal display stats belong in the state map
+
+Sending `10`, `145`, and `12` in states 18 through 20 was incorrect.
+
+Those are journal display values rather than raw combat states.
+
+### Lua names resolve the core state IDs
+
+The expected Lua names did not resolve in this build.
+
+### Empty hotfix tables mean DB2 data is absent
+
+The SQL tables were empty while the loaded DB2 stores still produced valid pet stats.
+
+## Current Experiment
+
+The first-round packet is currently sent without synthesized effects.
+
+The previous reconstruction guessed two effects using:
+
+```text
+AbilityEffectID: 0
+EffectType:      0
+PBOIDs:          0 and 3
+```
+
+Those effect values were not based on a verified packet contract.
+
+A previous run showed the opponent briefly at full health before returning to zero. This demonstrated that the initial update could render valid health and that a later packet changed client state.
+
+The no-effects build is testing whether the guessed first-round effects caused that transition.
+
+Pending observations:
+
+- Whether health remains full without first-round effects
+- Whether the attack button becomes enabled
+- Whether the client sends `CMSG_PET_BATTLE_INPUT`
+
+Do not promote this experiment to a verified conclusion until those UI observations are recorded.
+
+## Current Limitations
+
+- Attack remains disabled in the latest documented test
+- No confirmed input from an enabled attack
+- Only one level-1 ability currently resolves
+- Alternate ability selections are not implemented
+- First-round effect semantics remain unverified
+- Persistent encounter ownership and state are not modeled
+- Opponent actions and round resolution are not implemented
+
+## Checkpoint Rule
+
+When a significant pet-battle fact is verified:
+
+1. Update this workflow.
+2. Record the evidence and exact observed behavior.
+3. Move failed assumptions into the disproven section.
+4. Keep unresolved interpretations in the current experiment section.
+5. Build successfully.
+6. Stage only the exact related files.
+7. Create a focused Git commit.
+
+Do not commit a speculative interpretation as a verified protocol fact.

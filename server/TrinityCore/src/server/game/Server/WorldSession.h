@@ -209,6 +209,10 @@ namespace WorldPackets
         class BattlePetSummon;
         class BattlePetUpdateNotify;
         class CageBattlePet;
+        class PetBattleInput;
+        class PetBattleReplaceFrontPet;
+        class PetBattleFinalNotify;
+        class PetBattleQuitNotify;
     }
 
     namespace BlackMarket
@@ -1820,6 +1824,10 @@ class TC_GAME_API WorldSession
         void HandleBattlePetSummon(WorldPackets::BattlePet::BattlePetSummon& battlePetSummon);
         void HandleBattlePetUpdateNotify(WorldPackets::BattlePet::BattlePetUpdateNotify& battlePetUpdateNotify);
         void HandleCageBattlePet(WorldPackets::BattlePet::CageBattlePet& cageBattlePet);
+        void HandlePetBattleInput(WorldPackets::BattlePet::PetBattleInput& petBattleInput);
+        void HandlePetBattleReplaceFrontPet(WorldPackets::BattlePet::PetBattleReplaceFrontPet& replaceFrontPet);
+        void HandlePetBattleFinalNotify(WorldPackets::BattlePet::PetBattleFinalNotify& petBattleFinalNotify);
+        void HandlePetBattleQuitNotify(WorldPackets::BattlePet::PetBattleQuitNotify& petBattleQuitNotify);
 
         // Warden
         void HandleWardenData(WorldPackets::Warden::WardenData& packet);

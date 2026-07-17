@@ -23,7 +23,10 @@
 #include "ObjectGuid.h"
 #include "Optional.h"
 #include "UnitDefines.h"
+#include <array>
 #include <memory>
+#include <unordered_map>
+#include <vector>
 
 namespace WorldPackets
 {
@@ -264,7 +267,182 @@ namespace WorldPackets
 
             ObjectGuid PetGuid;
         };
+
+        static constexpr uint8 PetBattleParticipantCount = 2;
+        static constexpr uint8 PetBattleEnvironmentCount = 3;
+
+        struct PetBattleAbility
+        {
+            int32 AbilityID = 0;
+            int16 CooldownRemaining = 0;
+            int16 LockdownRemaining = 0;
+            uint8 AbilityIndex = 0;
+            uint8 Pboid = 0;
+        };
+
+        struct PetBattleAura
+        {
+            int32 AbilityID = 0;
+            uint32 InstanceID = 0;
+            int32 RoundsRemaining = 0;
+            int32 CurrentRound = 0;
+            uint8 CasterPBOID = 0;
+        };
+
+        struct PetBattlePetUpdate
+        {
+            BattlePet Pet;
+            uint32 NpcTeamMemberID = 0;
+            uint16 StatusFlags = 0;
+            uint8 Slot = 0;
+            std::vector<PetBattleAbility> Abilities;
+            std::vector<PetBattleAura> Auras;
+            std::unordered_map<uint32, int32> States;
+        };
+
+        struct PetBattlePlayerUpdate
+        {
+            ObjectGuid CharacterID;
+            int32 TrapAbilityID = 0;
+            int32 TrapStatus = 0;
+            uint16 RoundTimeSecs = 0;
+            std::vector<PetBattlePetUpdate> Pets;
+            int8 FrontPet = 0;
+            uint8 InputFlags = 0;
+        };
+
+        struct PetBattleEnviroUpdate
+        {
+            std::vector<PetBattleAura> Auras;
+            std::unordered_map<uint32, int32> States;
+        };
+
+        struct PetBattleFullUpdate
+        {
+            std::array<PetBattlePlayerUpdate, PetBattleParticipantCount> Players;
+            std::array<PetBattleEnviroUpdate, PetBattleEnvironmentCount> Enviros;
+            ObjectGuid InitialWildPetGUID;
+            uint32 NpcCreatureID = 0;
+            uint32 NpcDisplayID = 0;
+            uint32 CurRound = 0;
+            uint16 WaitingForFrontPetsMaxSecs = 0;
+            uint16 PvpMaxRoundTime = 0;
+            uint8 ForfeitPenalty = 0;
+            int8 CurPetBattleState = 0;
+            bool IsPVP = false;
+            bool CanAwardXP = false;
+        };
+
+        class PetBattleInitialUpdate final : public ServerPacket
+        {
+        public:
+            PetBattleInitialUpdate() : ServerPacket(SMSG_PET_BATTLE_INITIAL_UPDATE) { }
+
+            WorldPacket const* Write() override;
+
+            PetBattleFullUpdate MsgData;
+        };
+
+        struct PetBattleEffectTarget
+        {
+            uint8 Type = 0;
+            int8 Petx = 0;
+        };
+
+        struct PetBattleEffect
+        {
+            uint32 AbilityEffectID = 0;
+            uint16 Flags = 0;
+            uint16 SourceAuraInstanceID = 0;
+            uint16 TurnInstanceID = 0;
+            uint8 EffectType = 0;
+            int8 CasterPBOID = 0;
+            uint8 StackDepth = 0;
+            std::vector<PetBattleEffectTarget> Targets;
+        };
+
+        struct PetBattleRoundResult
+        {
+            uint32 CurRound = 0;
+            uint8 NextPetBattleState = 0;
+            std::array<uint8, PetBattleParticipantCount> NextInputFlags = {};
+            std::array<uint8, PetBattleParticipantCount> NextTrapStatus = {};
+            std::array<uint16, PetBattleParticipantCount> RoundTimeSecs = {};
+            std::vector<PetBattleEffect> Effects;
+            std::vector<PetBattleAbility> Abilities;
+            std::vector<uint8> PetXDied;
+        };
+
+        class PetBattleRound final : public ServerPacket
+        {
+        public:
+            explicit PetBattleRound(OpcodeServer opcode) : ServerPacket(opcode) { }
+
+            WorldPacket const* Write() override;
+
+            PetBattleRoundResult MsgData;
+        };
+
+        class PetBattleFinished final : public ServerPacket
+        {
+        public:
+            PetBattleFinished() : ServerPacket(SMSG_PET_BATTLE_FINISHED, 0) { }
+
+            WorldPacket const* Write() override { return &_worldPacket; }
+        };
+
+        class PetBattleInput final : public ClientPacket
+        {
+        public:
+            PetBattleInput(WorldPacket&& packet) : ClientPacket(CMSG_PET_BATTLE_INPUT, std::move(packet)) { }
+
+            void Read() override;
+
+            uint8 MoveType = 0;
+            int8 NewFrontPet = 0;
+            uint8 DebugFlags = 0;
+            uint8 BattleInterrupted = 0;
+            int32 AbilityID = 0;
+            int32 Round = 0;
+            bool IgnoreAbandonPenalty = false;
+        };
+
+        class PetBattleReplaceFrontPet final : public ClientPacket
+        {
+        public:
+            PetBattleReplaceFrontPet(WorldPacket&& packet) : ClientPacket(CMSG_PET_BATTLE_REPLACE_FRONT_PET, std::move(packet)) { }
+
+            void Read() override;
+
+            uint8 FrontPet = 0;
+        };
+
+        class PetBattleFinalNotify final : public ClientPacket
+        {
+        public:
+            PetBattleFinalNotify(WorldPacket&& packet) : ClientPacket(CMSG_PET_BATTLE_FINAL_NOTIFY, std::move(packet)) { }
+
+            void Read() override { }
+        };
+
+        class PetBattleQuitNotify final : public ClientPacket
+        {
+        public:
+            PetBattleQuitNotify(WorldPacket&& packet) : ClientPacket(CMSG_PET_BATTLE_QUIT_NOTIFY, std::move(packet)) { }
+
+            void Read() override { }
+        };
     }
 }
+
+ByteBuffer& operator<<(ByteBuffer& data, WorldPackets::BattlePet::PetBattleAbility const& ability);
+ByteBuffer& operator<<(ByteBuffer& data, WorldPackets::BattlePet::PetBattleAura const& aura);
+ByteBuffer& operator<<(ByteBuffer& data, WorldPackets::BattlePet::PetBattlePetUpdate const& update);
+ByteBuffer& operator<<(ByteBuffer& data, WorldPackets::BattlePet::PetBattlePlayerUpdate const& update);
+ByteBuffer& operator<<(ByteBuffer& data, WorldPackets::BattlePet::PetBattleEnviroUpdate const& update);
+ByteBuffer& operator<<(ByteBuffer& data, WorldPackets::BattlePet::PetBattleFullUpdate const& update);
+ByteBuffer& operator<<(ByteBuffer& data, WorldPackets::BattlePet::PetBattleEffectTarget const& target);
+ByteBuffer& operator<<(ByteBuffer& data, WorldPackets::BattlePet::PetBattleEffect const& effect);
+ByteBuffer& operator<<(ByteBuffer& data, WorldPackets::BattlePet::PetBattleRoundResult const& update);
 
 #endif // BattlePetPackets_h__

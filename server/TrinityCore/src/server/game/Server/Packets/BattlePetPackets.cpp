@@ -208,3 +208,205 @@ void WorldPackets::BattlePet::BattlePetUpdateNotify::Read()
 {
     _worldPacket >> PetGuid;
 }
+
+ByteBuffer& operator<<(ByteBuffer& data, WorldPackets::BattlePet::PetBattleAbility const& ability)
+{
+    data << int32(ability.AbilityID);
+    data << int16(ability.CooldownRemaining);
+    data << int16(ability.LockdownRemaining);
+    data << uint8(ability.AbilityIndex);
+    data << uint8(ability.Pboid);
+    return data;
+}
+
+ByteBuffer& operator<<(ByteBuffer& data, WorldPackets::BattlePet::PetBattleAura const& aura)
+{
+    data << int32(aura.AbilityID);
+    data << uint32(aura.InstanceID);
+    data << int32(aura.RoundsRemaining);
+    data << int32(aura.CurrentRound);
+    data << uint8(aura.CasterPBOID);
+    return data;
+}
+
+ByteBuffer& operator<<(ByteBuffer& data, WorldPackets::BattlePet::PetBattlePetUpdate const& update)
+{
+    data << update.Pet.Guid;
+    data << uint32(update.Pet.Species);
+    data << uint32(update.Pet.DisplayID);
+    data << uint32(update.Pet.CreatureID);
+    data << uint16(update.Pet.Level);
+    data << uint16(update.Pet.Exp);
+    data << uint32(update.Pet.Health);
+    data << uint32(update.Pet.MaxHealth);
+    data << uint32(update.Pet.Power);
+    data << uint32(update.Pet.Speed);
+    data << uint32(update.NpcTeamMemberID);
+    data << uint16(update.Pet.Quality);
+    data << uint16(update.StatusFlags);
+    data << uint8(update.Slot);
+
+    data << uint32(update.Abilities.size());
+    data << uint32(update.Auras.size());
+    data << uint32(update.States.size());
+
+    for (WorldPackets::BattlePet::PetBattleAbility const& ability : update.Abilities)
+        data << ability;
+
+    for (WorldPackets::BattlePet::PetBattleAura const& aura : update.Auras)
+        data << aura;
+
+    for (auto const& [stateId, stateValue] : update.States)
+    {
+        data << uint32(stateId);
+        data << int32(stateValue);
+    }
+
+    data.WriteBits(update.Pet.Name.size(), 7);
+    data.WriteString(update.Pet.Name);
+
+    return data;
+}
+
+ByteBuffer& operator<<(ByteBuffer& data, WorldPackets::BattlePet::PetBattlePlayerUpdate const& update)
+{
+    data << update.CharacterID;
+    data << int32(update.TrapAbilityID);
+    data << int32(update.TrapStatus);
+    data << uint16(update.RoundTimeSecs);
+    data << int8(update.FrontPet);
+    data << uint8(update.InputFlags);
+
+    data.WriteBits(update.Pets.size(), 2);
+    data.FlushBits();
+
+    for (WorldPackets::BattlePet::PetBattlePetUpdate const& pet : update.Pets)
+        data << pet;
+
+    return data;
+}
+
+ByteBuffer& operator<<(ByteBuffer& data, WorldPackets::BattlePet::PetBattleEnviroUpdate const& update)
+{
+    data << uint32(update.Auras.size());
+    data << uint32(update.States.size());
+
+    for (WorldPackets::BattlePet::PetBattleAura const& aura : update.Auras)
+        data << aura;
+
+    for (auto const& [stateId, stateValue] : update.States)
+    {
+        data << uint32(stateId);
+        data << int32(stateValue);
+    }
+
+    return data;
+}
+
+ByteBuffer& operator<<(ByteBuffer& data, WorldPackets::BattlePet::PetBattleFullUpdate const& update)
+{
+    for (WorldPackets::BattlePet::PetBattlePlayerUpdate const& player : update.Players)
+        data << player;
+
+    for (WorldPackets::BattlePet::PetBattleEnviroUpdate const& enviro : update.Enviros)
+        data << enviro;
+
+    data << uint16(update.WaitingForFrontPetsMaxSecs);
+    data << uint16(update.PvpMaxRoundTime);
+    data << uint32(update.CurRound);
+    data << uint32(update.NpcCreatureID);
+    data << uint32(update.NpcDisplayID);
+    data << int8(update.CurPetBattleState);
+    data << uint8(update.ForfeitPenalty);
+    data << update.InitialWildPetGUID;
+    data.WriteBit(update.IsPVP);
+    data.WriteBit(update.CanAwardXP);
+    data.FlushBits();
+
+    return data;
+}
+
+WorldPacket const* WorldPackets::BattlePet::PetBattleInitialUpdate::Write()
+{
+    _worldPacket << MsgData;
+    return &_worldPacket;
+}
+
+ByteBuffer& operator<<(ByteBuffer& data, WorldPackets::BattlePet::PetBattleEffectTarget const& target)
+{
+    data.FlushBits();
+    data.WriteBits(target.Type, 4);
+    data << int8(target.Petx);
+
+    // Type 0 (front pet) has no additional payload.
+    return data;
+}
+
+ByteBuffer& operator<<(ByteBuffer& data, WorldPackets::BattlePet::PetBattleEffect const& effect)
+{
+    data << uint32(effect.AbilityEffectID);
+    data << uint16(effect.Flags);
+    data << uint16(effect.SourceAuraInstanceID);
+    data << uint16(effect.TurnInstanceID);
+    data << uint8(effect.EffectType);
+    data << int8(effect.CasterPBOID);
+    data << uint8(effect.StackDepth);
+    data << uint32(effect.Targets.size());
+
+    for (WorldPackets::BattlePet::PetBattleEffectTarget const& target : effect.Targets)
+        data << target;
+
+    return data;
+}
+
+ByteBuffer& operator<<(ByteBuffer& data, WorldPackets::BattlePet::PetBattleRoundResult const& update)
+{
+    data << uint32(update.CurRound);
+    data << uint8(update.NextPetBattleState);
+    data << uint32(update.Effects.size());
+
+    for (uint8 i = 0; i < WorldPackets::BattlePet::PetBattleParticipantCount; ++i)
+    {
+        data << uint8(update.NextInputFlags[i]);
+        data << uint8(update.NextTrapStatus[i]);
+        data << uint16(update.RoundTimeSecs[i]);
+    }
+
+    data << uint32(update.Abilities.size());
+
+    for (WorldPackets::BattlePet::PetBattleAbility const& ability : update.Abilities)
+        data << ability;
+
+    data.FlushBits();
+    data.WriteBits(update.PetXDied.size(), 3);
+
+    for (WorldPackets::BattlePet::PetBattleEffect const& effect : update.Effects)
+        data << effect;
+
+    for (uint8 petId : update.PetXDied)
+        data << uint8(petId);
+
+    return data;
+}
+
+WorldPacket const* WorldPackets::BattlePet::PetBattleRound::Write()
+{
+    _worldPacket << MsgData;
+    return &_worldPacket;
+}
+
+void WorldPackets::BattlePet::PetBattleInput::Read()
+{
+    _worldPacket >> MoveType;
+    _worldPacket >> NewFrontPet;
+    _worldPacket >> DebugFlags;
+    _worldPacket >> BattleInterrupted;
+    _worldPacket >> AbilityID;
+    _worldPacket >> Round;
+    IgnoreAbandonPenalty = _worldPacket.ReadBit();
+}
+
+void WorldPackets::BattlePet::PetBattleReplaceFrontPet::Read()
+{
+    _worldPacket >> FrontPet;
+}

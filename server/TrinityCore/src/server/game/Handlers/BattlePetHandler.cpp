@@ -132,3 +132,76 @@ void WorldSession::HandleBattlePetUpdateNotify(WorldPackets::BattlePet::BattlePe
 {
     GetBattlePetMgr()->UpdateBattlePetData(battlePetUpdateNotify.PetGuid);
 }
+
+void WorldSession::HandlePetBattleInput(WorldPackets::BattlePet::PetBattleInput& packet)
+{
+    TC_LOG_INFO("network",
+        "Pet battle input: player={}, guid={}, moveType={}, newFrontPet={}, debugFlags={}, interrupted={}, ability={}, round={}, ignoreAbandonPenalty={}",
+        _player->GetName(),
+        _player->GetGUID().ToString(),
+        packet.MoveType,
+        packet.NewFrontPet,
+        packet.DebugFlags,
+        packet.BattleInterrupted,
+        packet.AbilityID,
+        packet.Round,
+        packet.IgnoreAbandonPenalty);
+}
+
+void WorldSession::HandlePetBattleReplaceFrontPet(WorldPackets::BattlePet::PetBattleReplaceFrontPet& packet)
+{
+    TC_LOG_INFO("network",
+        "Pet battle replace front pet: player={}, guid={}, frontPet={}",
+        _player->GetName(),
+        _player->GetGUID().ToString(),
+        packet.FrontPet);
+
+    if (packet.FrontPet != 0)
+    {
+        TC_LOG_ERROR("network",
+            "Pet battle replace front pet rejected: test battle only has front pet 0, received {}.",
+            packet.FrontPet);
+        return;
+    }
+
+    WorldPackets::BattlePet::PetBattleRound replacementsMade(SMSG_PET_BATTLE_REPLACEMENTS_MADE);
+    replacementsMade.MsgData.CurRound = 0;
+    replacementsMade.MsgData.NextPetBattleState = 0;
+
+    // The player has one living pet, so abilities are available but swapping is locked.
+    replacementsMade.MsgData.NextInputFlags[0] = 0x00;
+
+    // The temporary NPC opponent never accepts client input.
+    replacementsMade.MsgData.NextInputFlags[1] = 0x07;
+
+    replacementsMade.MsgData.NextTrapStatus[0] = 0;
+    replacementsMade.MsgData.NextTrapStatus[1] = 0;
+    replacementsMade.MsgData.RoundTimeSecs[0] = 0;
+    replacementsMade.MsgData.RoundTimeSecs[1] = 0;
+
+    SendPacket(replacementsMade.Write());
+
+    TC_LOG_INFO("network",
+        "Pet battle replacements-made packet sent: player={}, frontPet={}.",
+        _player->GetGUID().ToString(),
+        packet.FrontPet);
+}
+
+void WorldSession::HandlePetBattleFinalNotify(WorldPackets::BattlePet::PetBattleFinalNotify& /*packet*/)
+{
+    TC_LOG_INFO("network",
+        "Pet battle final notify: player={}, guid={}",
+        _player->GetName(),
+        _player->GetGUID().ToString());
+}
+
+void WorldSession::HandlePetBattleQuitNotify(WorldPackets::BattlePet::PetBattleQuitNotify& /*packet*/)
+{
+    TC_LOG_INFO("network",
+        "Pet battle quit notify: player={}, guid={}",
+        _player->GetName(),
+        _player->GetGUID().ToString());
+
+    WorldPackets::BattlePet::PetBattleFinished finished;
+    SendPacket(finished.Write());
+}

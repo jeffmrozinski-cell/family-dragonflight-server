@@ -258,29 +258,68 @@ This verifies:
 - The previously synthesized first-round effects were not required to display full-health pets.
 - The zero-health transition seen with the earlier packet sequence must come from either the synthesized effects or the replacements-made packet, rather than from the empty first-round packet itself.
 
+## Verified Replacements-Made-Only Behavior
+
+Sending `SMSG_PET_BATTLE_INITIAL_UPDATE` followed 1800 ms later by `SMSG_PET_BATTLE_REPLACEMENTS_MADE`, while omitting the first-round packet, produces:
+
+```text
+Player health:   full
+Opponent health: full
+Attack button:   disabled
+```
+
+This verifies:
+
+- The replacements-made packet by itself does not corrupt the valid health established by the initial update.
+- The replacements-made packet by itself does not unlock player input.
+- The delayed callback and packet delivery complete successfully.
+- The temporary attack enablement observed earlier is associated with the first-round opening sequence rather than replacements-made alone.
+
+## Previously Observed Temporary Enablement
+
+An earlier opening sequence briefly enabled the attack ability before it became disabled again.
+
+That sequence included:
+
+```text
+SMSG_PET_BATTLE_INITIAL_UPDATE
+SMSG_PET_BATTLE_FIRST_ROUND
+two synthesized front-pet swap effects
+```
+
+The relevant PBOIDs were:
+
+```text
+Player front pet:   0
+Opponent front pet: 3
+```
+
+This temporary enablement is useful evidence even though the synthesized effect contract is not yet verified.
+
 ## Current Experiment
 
 The next test sends:
 
 ```text
 SMSG_PET_BATTLE_INITIAL_UPDATE
-SMSG_PET_BATTLE_REPLACEMENTS_MADE
-```
-
-It omits:
-
-```text
 SMSG_PET_BATTLE_FIRST_ROUND
 ```
 
-The replacements-made packet is sent after 1800 ms with player input flags `0x00` and opponent input flags `0x07`.
+The first-round packet again includes the two synthesized front-pet swap effects.
 
-This isolates the replacements-made packet from the first-round packet.
+It does not send:
+
+```text
+SMSG_PET_BATTLE_REPLACEMENTS_MADE
+```
+
+This isolates whether the first-round swap effects reproduce the previously observed temporary attack enablement without any later replacements-made transition.
 
 Pending observations:
 
-- Whether both pets remain at full health before and after 1800 ms
-- Whether the attack button becomes enabled
+- Whether health remains full or returns to zero
+- Whether the attack button becomes enabled, even temporarily
+- When the button becomes disabled again
 - Whether the client sends `CMSG_PET_BATTLE_INPUT`
 
 ## Current Limitations

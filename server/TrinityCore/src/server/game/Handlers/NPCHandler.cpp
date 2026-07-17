@@ -614,12 +614,39 @@ void WorldSession::HandleGossipSelectOptionOpcode(WorldPackets::NPC::GossipSelec
         _player->PlayerTalkClass->SendCloseGossip();
 
         SendPacket(initialUpdate.Write());
-        SendPacket(firstRound.Write());
+
+        Player* battlePlayer = _player;
+        battlePlayer->m_Events.AddEventAtOffset(
+            [battlePlayer]()
+            {
+                if (!battlePlayer->IsInWorld() ||
+                    !battlePlayer->GetSession())
+                    return;
+
+                WorldPackets::BattlePet::PetBattleRound replacementsMade(
+                    SMSG_PET_BATTLE_REPLACEMENTS_MADE);
+
+                replacementsMade.MsgData.CurRound = 0;
+                replacementsMade.MsgData.NextPetBattleState = 0;
+                replacementsMade.MsgData.NextInputFlags[0] = 0x00;
+                replacementsMade.MsgData.NextInputFlags[1] = 0x07;
+                replacementsMade.MsgData.NextTrapStatus[0] = 0;
+                replacementsMade.MsgData.NextTrapStatus[1] = 0;
+                replacementsMade.MsgData.RoundTimeSecs[0] = 0;
+                replacementsMade.MsgData.RoundTimeSecs[1] = 0;
+
+                battlePlayer->GetSession()->SendPacket(
+                    replacementsMade.Write());
+
+                TC_LOG_INFO("server.loading",
+                    "Pet battle test replacements-made-only follow-up sent: player={}, delayMs=1800",
+                    battlePlayer->GetGUID().ToString());
+            },
+            std::chrono::milliseconds(1800));
 
         TC_LOG_INFO("server.loading",
-            "Pet battle test initial update and first round sent without replacements-made: player={}, firstRoundEffects={}",
-            _player->GetGUID().ToString(),
-            firstRound.MsgData.Effects.size());
+            "Pet battle test initial update sent and replacements-made-only follow-up scheduled: player={}, delayMs=1800",
+            _player->GetGUID().ToString());
 
         return;
     }

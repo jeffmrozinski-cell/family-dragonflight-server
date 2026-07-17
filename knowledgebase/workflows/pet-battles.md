@@ -325,6 +325,23 @@ Player PBOID:    0
 Opponent PBOID:  3
 ```
 
+## Verified First-Round Input-Flag Behavior
+
+Sending an initial update followed by an empty first-round packet with player first-round input flags `0x00` produces:
+
+```text
+Player health:   full
+Opponent health: full
+```
+
+This verifies:
+
+- First-round player input flags `0x00` do not corrupt pet health.
+- The invalid synthesized swap effects, rather than the empty first-round packet or its unlocked flags, caused the zero-health transition.
+- The initial update still advertises player input flags `0x03` in this test.
+
+The attack-button result was not recorded explicitly in the log output and remains part of the next test.
+
 ## Current Experiment
 
 The next test sends:
@@ -334,30 +351,21 @@ SMSG_PET_BATTLE_INITIAL_UPDATE
 SMSG_PET_BATTLE_FIRST_ROUND
 ```
 
-The first-round packet contains zero effects.
-
-The player first-round input flags change from:
-
-```text
-0x03
-```
-
-to:
+Both packets advertise player input flags:
 
 ```text
 0x00
 ```
 
-No replacements-made packet is sent.
+The first-round packet contains zero effects, and no replacements-made packet is sent.
 
-This isolates whether the first-round player input flags are what keep the attack button disabled.
+This isolates whether the initial update input flags `0x03` were preserving the client-side input lock.
 
 Pending observations:
 
 - Whether both pets remain at full health
 - Whether the attack button becomes enabled
 - Whether the client sends `CMSG_PET_BATTLE_INPUT`
-
 ## Current Limitations
 
 - Attack remains disabled in the latest documented test

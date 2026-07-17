@@ -613,34 +613,13 @@ void WorldSession::HandleGossipSelectOptionOpcode(WorldPackets::NPC::GossipSelec
 
         _player->PlayerTalkClass->SendCloseGossip();
 
-        auto addFrontPetEffect =
-            [&firstRound](int8 petPboid, uint16 turnInstanceId)
-        {
-            WorldPackets::BattlePet::PetBattleEffect effect;
-            effect.AbilityEffectID = 0;
-            effect.Flags = 0;
-            effect.SourceAuraInstanceID = 0;
-            effect.TurnInstanceID = turnInstanceId;
-            effect.EffectType = 0;
-            effect.CasterPBOID = petPboid;
-            effect.StackDepth = 0;
-
-            WorldPackets::BattlePet::PetBattleEffectTarget target;
-            target.Type = 0;
-            target.Petx = petPboid;
-
-            effect.Targets.push_back(target);
-            firstRound.MsgData.Effects.push_back(effect);
-        };
-
-        addFrontPetEffect(0, 1);
-        addFrontPetEffect(3, 2);
+        firstRound.MsgData.NextInputFlags[0] = 0x00;
 
         SendPacket(initialUpdate.Write());
         SendPacket(firstRound.Write());
 
         TC_LOG_INFO("server.loading",
-            "Pet battle test initial update and first round with synthesized swap effects sent without replacements-made: player={}, firstRoundEffects={}",
+            "Pet battle test initial update and empty first round sent with player input flags unlocked: player={}, playerFlags=0x00, opponentFlags=0x07, firstRoundEffects={}",
             _player->GetGUID().ToString(),
             firstRound.MsgData.Effects.size());
 

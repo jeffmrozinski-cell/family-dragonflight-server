@@ -215,31 +215,49 @@ The expected Lua names did not resolve in this build.
 
 The SQL tables were empty while the loaded DB2 stores still produced valid pet stats.
 
-## Current Experiment
+## Verified Initial-Update Behavior
 
-The first-round packet is currently sent without synthesized effects.
+Sending only `SMSG_PET_BATTLE_INITIAL_UPDATE` produces two correctly rendered, full-health pets.
 
-The previous reconstruction guessed two effects using:
+Observed values remained stable for the test duration:
 
 ```text
-AbilityEffectID: 0
-EffectType:      0
-PBOIDs:          0 and 3
+Player health:   full
+Opponent health: full
+Attack button:   disabled
 ```
 
-Those effect values were not based on a verified packet contract.
+This verifies:
 
-A previous run showed the opponent briefly at full health before returning to zero. This demonstrated that the initial update could render valid health and that a later packet changed client state.
+- The initial-update pet records contain usable health and stat data.
+- The initial update alone does not transition the client into an actionable round.
+- A later packet is responsible for any subsequent zero-health transition.
+- Attack availability requires additional round-state information beyond the initial update.
 
-The no-effects build is testing whether the guessed first-round effects caused that transition.
+## Current Experiment
+
+The next test sends:
+
+```text
+SMSG_PET_BATTLE_INITIAL_UPDATE
+SMSG_PET_BATTLE_FIRST_ROUND
+```
+
+It does not send:
+
+```text
+SMSG_PET_BATTLE_REPLACEMENTS_MADE
+```
+
+The first-round packet contains zero synthesized effects.
+
+This isolates whether the empty first-round packet preserves valid health or causes the later zero-health transition.
 
 Pending observations:
 
-- Whether health remains full without first-round effects
+- Whether both pets remain at full health
 - Whether the attack button becomes enabled
 - Whether the client sends `CMSG_PET_BATTLE_INPUT`
-
-Do not promote this experiment to a verified conclusion until those UI observations are recorded.
 
 ## Current Limitations
 

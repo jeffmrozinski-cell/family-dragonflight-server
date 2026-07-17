@@ -358,24 +358,44 @@ This verifies:
 - Clearing the lock bits in both packets is not sufficient to enable the attack button.
 - The remaining input lock is controlled by another round-state field or missing protocol detail.
 
-## Current Experiment
+## Verified Normal Round-State Behavior
 
-The donor implementation defines the normal round result as:
-
-```text
-PET_BATTLE_ROUND_RESULT_NORMAL = 2
-```
-
-All reconstructed first-round packets have so far sent:
-
-```text
-NextPetBattleState = 0
-```
-
-The next test changes only the first-round value to:
+Sending an empty first-round packet with:
 
 ```text
 NextPetBattleState = 2
+```
+
+produces:
+
+```text
+Player health:   full
+Opponent health: full
+Attack button:   enabled for approximately one second
+```
+
+This verifies:
+
+- `NextPetBattleState = 2` is required to transition the client into an actionable normal round.
+- `NextPetBattleState = 0` leaves the attack button disabled.
+- The normal state alone is not sufficient to keep the input window open.
+- The first-round packet can unlock attack without synthesized effects.
+
+The donor initial-update implementation also uses `CurPetBattleState = 1`, so that field is not changed in the next test.
+
+## Current Experiment
+
+The previous normal first round sent:
+
+```text
+RoundTimeSecs[0] = 0
+RoundTimeSecs[1] = 0
+```
+
+The next test changes only the player round timer to:
+
+```text
+RoundTimeSecs[0] = 30
 ```
 
 The packet sequence remains:
@@ -385,13 +405,13 @@ SMSG_PET_BATTLE_INITIAL_UPDATE
 SMSG_PET_BATTLE_FIRST_ROUND
 ```
 
-Both player input flags remain `0x00`, the first round has zero effects, and no replacements-made packet is sent.
+Both player input flags remain `0x00`, `NextPetBattleState` remains `2`, the first round has zero effects, and no replacements-made packet is sent.
 
 Pending observations:
 
 - Whether both pets remain at full health
-- Whether the attack button becomes enabled
-- Whether the client sends `CMSG_PET_BATTLE_INPUT`
+- Whether attack stays enabled longer than one second
+- Whether clicking attack sends `CMSG_PET_BATTLE_INPUT`
 ## Current Limitations
 
 - Attack remains disabled in the latest documented test

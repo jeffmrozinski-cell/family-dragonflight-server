@@ -571,7 +571,7 @@ void WorldSession::HandleGossipSelectOptionOpcode(WorldPackets::NPC::GossipSelec
             SMSG_PET_BATTLE_FIRST_ROUND);
 
         firstRound.MsgData.CurRound = 0;
-        firstRound.MsgData.NextPetBattleState = 0;
+        firstRound.MsgData.NextPetBattleState = 2;
         firstRound.MsgData.NextInputFlags[0] = 0x03;
         firstRound.MsgData.NextInputFlags[1] = 0x07;
         firstRound.MsgData.NextTrapStatus[0] = 0;
@@ -619,7 +619,7 @@ void WorldSession::HandleGossipSelectOptionOpcode(WorldPackets::NPC::GossipSelec
         SendPacket(firstRound.Write());
 
         TC_LOG_INFO("server.loading",
-            "Pet battle test initial update and empty first round sent with player input flags unlocked in both packets: player={}, initialFlags=0x00, firstRoundFlags=0x00, opponentFlags=0x07, firstRoundEffects={}",
+            "Pet battle test initial update and empty first round sent with normal next state: player={}, nextState=2, initialFlags=0x00, firstRoundFlags=0x00, opponentFlags=0x07, firstRoundEffects={}",
             _player->GetGUID().ToString(),
             firstRound.MsgData.Effects.size());
 

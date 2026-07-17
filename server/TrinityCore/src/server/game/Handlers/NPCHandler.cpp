@@ -614,10 +614,12 @@ void WorldSession::HandleGossipSelectOptionOpcode(WorldPackets::NPC::GossipSelec
         _player->PlayerTalkClass->SendCloseGossip();
 
         SendPacket(initialUpdate.Write());
+        SendPacket(firstRound.Write());
 
         TC_LOG_INFO("server.loading",
-            "Pet battle test initial-update-only packet sent: player={}",
-            _player->GetGUID().ToString());
+            "Pet battle test initial update and first round sent without replacements-made: player={}, firstRoundEffects={}",
+            _player->GetGUID().ToString(),
+            firstRound.MsgData.Effects.size());
 
         return;
     }

@@ -234,28 +234,52 @@ This verifies:
 - A later packet is responsible for any subsequent zero-health transition.
 - Attack availability requires additional round-state information beyond the initial update.
 
-## Current Experiment
+## Verified Empty First-Round Behavior
 
-The next test sends:
+Sending these packets:
 
 ```text
 SMSG_PET_BATTLE_INITIAL_UPDATE
 SMSG_PET_BATTLE_FIRST_ROUND
 ```
 
-It does not send:
+with zero first-round effects and no replacements-made packet produces the same visible result as the initial update alone:
 
 ```text
+Player health:   full
+Opponent health: full
+Attack button:   disabled
+```
+
+This verifies:
+
+- An empty first-round packet does not corrupt the valid health established by the initial update.
+- An empty first-round packet does not unlock player input.
+- The previously synthesized first-round effects were not required to display full-health pets.
+- The zero-health transition seen with the earlier packet sequence must come from either the synthesized effects or the replacements-made packet, rather than from the empty first-round packet itself.
+
+## Current Experiment
+
+The next test sends:
+
+```text
+SMSG_PET_BATTLE_INITIAL_UPDATE
 SMSG_PET_BATTLE_REPLACEMENTS_MADE
 ```
 
-The first-round packet contains zero synthesized effects.
+It omits:
 
-This isolates whether the empty first-round packet preserves valid health or causes the later zero-health transition.
+```text
+SMSG_PET_BATTLE_FIRST_ROUND
+```
+
+The replacements-made packet is sent after 1800 ms with player input flags `0x00` and opponent input flags `0x07`.
+
+This isolates the replacements-made packet from the first-round packet.
 
 Pending observations:
 
-- Whether both pets remain at full health
+- Whether both pets remain at full health before and after 1800 ms
 - Whether the attack button becomes enabled
 - Whether the client sends `CMSG_PET_BATTLE_INPUT`
 

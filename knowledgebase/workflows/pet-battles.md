@@ -446,24 +446,34 @@ This verifies:
 
 No `CMSG_PET_BATTLE_INPUT` was observed in the current server logs after the click.
 
-## Current Experiment
+## Verified Client Input Dispatch Path
 
-Before implementing round resolution, inspect the exact client-opcode path for:
+The current client-input path is fully registered:
 
 ```text
 CMSG_PET_BATTLE_INPUT
+WorldSession::HandlePetBattleInput
+WorldPackets::BattlePet::PetBattleInput::Read
 ```
 
-Confirm:
+The handler logs immediately on entry, and the collector includes `Pet battle input` lines.
 
-- The numeric opcode registered for build 10.2.7.55664
-- The opcode-table handler registration
-- The `WorldSession` declaration
-- The packet parser fields and serialization order
-- The first log statement inside the handler
-- Whether the collector includes all relevant input-handler messages
+Therefore, the missing handler log after clicking attack is not caused by a missing handler declaration or opcode-table registration.
 
-Do not infer that the client sent no packet until the registration and logging path are verified.
+Raw client packets are decoded in `WorldSocket`, queued through `WorldSession::QueuePacket`, and dispatched in `WorldSession::Update`.
+
+## Current Experiment
+
+Add an account-scoped raw inbound trace for 10 seconds whenever Audrey starts the test battle.
+
+For each client packet in that window, record:
+
+- Numeric opcode
+- Current mapped opcode name
+- Packet payload size
+- Player identity
+
+This determines whether clicking attack sends no packet or sends a numeric opcode currently mapped to the wrong symbolic name.
 ## Current Limitations
 
 - Attack remains disabled in the latest documented test

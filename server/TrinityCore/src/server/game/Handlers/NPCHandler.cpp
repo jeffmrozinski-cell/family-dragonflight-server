@@ -17,6 +17,7 @@
 
 #include "WorldSession.h"
 #include "Battleground.h"
+#include "BattlePetMgr.h"
 #include "Common.h"
 #include "Creature.h"
 #include "CreatureAI.h"
@@ -35,6 +36,7 @@
 #include "PetPackets.h"
 #include "Player.h"
 #include "ReputationMgr.h"
+#include "ScriptedGossip.h"
 #include "SpellInfo.h"
 #include "Trainer.h"
 #include "WorldPacket.h"
@@ -187,6 +189,10 @@ void WorldSession::HandleGossipHelloOpcode(WorldPackets::NPC::Hello& packet)
     {
 //        _player->TalkedToCreature(unit->GetEntry(), unit->GetGUID());
         _player->PrepareGossipMenu(unit, _player->GetGossipMenuForSource(unit), true);
+
+        if (unit->GetEntry() == 63596)
+            AddGossipItemFor(_player, GossipOptionNpc::None, "Begin test pet battle.", GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 100);
+
         _player->SendPreparedGossip(unit);
     }
 }
@@ -225,6 +231,55 @@ void WorldSession::HandleGossipSelectOptionOpcode(WorldPackets::NPC::GossipSelec
     {
 
         TC_LOG_DEBUG("network", "WORLD: HandleGossipSelectOptionOpcode - unsupported {}.", packet.GossipUnit.ToString());
+        return;
+    }
+
+    if (unit && unit->GetEntry() == 63596 &&
+        gossipMenuItem->Sender == GOSSIP_SENDER_MAIN &&
+        gossipMenuItem->Action == GOSSIP_ACTION_INFO_DEF + 100)
+    {
+        TC_LOG_INFO("server.loading",
+            "Pet battle test selected: player={}, playerGuid={}, AudreyGuid={}, spawnId={}",
+            _player->GetName(),
+            _player->GetGUID().ToString(),
+            unit->GetGUID().ToString(),
+            unit->GetSpawnId());
+
+        std::vector<WorldPackets::BattlePet::BattlePetSlot> const& slots = GetBattlePetMgr()->GetSlots();
+        for (std::size_t index = 0; index < slots.size(); ++index)
+        {
+            WorldPackets::BattlePet::BattlePetSlot const& slot = slots[index];
+            TC_LOG_INFO("server.loading",
+                "Pet battle test player slot {}: locked={}, petGuid={}, species={}, creature={}, level={}, health={}/{}, breed={}, quality={}",
+                index,
+                slot.Locked,
+                slot.Pet.Guid.ToString(),
+                slot.Pet.Species,
+                slot.Pet.CreatureID,
+                slot.Pet.Level,
+                slot.Pet.Health,
+                slot.Pet.MaxHealth,
+                slot.Pet.Breed,
+                slot.Pet.Quality);
+        }
+
+        constexpr uint32 TestOpponentSpeciesId = 75;
+        if (BattlePetSpeciesEntry const* opponent = sBattlePetSpeciesStore.LookupEntry(TestOpponentSpeciesId))
+        {
+            TC_LOG_INFO("server.loading",
+                "Pet battle test opponent resolved: species={}, creature={}, display={}, petType={}, flags={}",
+                opponent->ID,
+                opponent->CreatureID,
+                BattlePets::BattlePetMgr::SelectPetDisplay(opponent),
+                opponent->PetTypeEnum,
+                opponent->Flags);
+        }
+        else
+            TC_LOG_ERROR("server.loading",
+                "Pet battle test opponent resolution failed for species {}.",
+                TestOpponentSpeciesId);
+
+        _player->PlayerTalkClass->SendCloseGossip();
         return;
     }
 

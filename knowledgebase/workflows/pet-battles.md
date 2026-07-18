@@ -462,18 +462,54 @@ Therefore, the missing handler log after clicking attack is not caused by a miss
 
 Raw client packets are decoded in `WorldSocket`, queued through `WorldSession::QueuePacket`, and dispatched in `WorldSession::Update`.
 
+## Verified Client Cast Input
+
+The Dragonflight 10.2.7 client sends correctly mapped and fully parseable pet-battle input after the Audrey opening sequence.
+
+Observed first cast packet:
+
+```text
+Opcode: CMSG_PET_BATTLE_INPUT (0x363E)
+Payload bytes: 15
+MoveType: 1
+NewFrontPet: -1
+DebugFlags: 0
+BattleInterrupted: 0
+AbilityID: 110
+Round: 0
+IgnoreAbandonPenalty: false
+```
+
+The parser consumes the complete packet without error.
+
+The client then sends a second default/follow-up input:
+
+```text
+MoveType: 0
+AbilityID: 0
+Round: -1
+```
+
+This second packet should be ignored for the current cast experiment.
+
+The donor implementation confirms:
+
+- `MoveType = 1` means cast.
+- The client round is validated against the server turn.
+- A completed turn is followed by `SMSG_PET_BATTLE_ROUND_RESULT`.
+
 ## Current Experiment
 
-Add an account-scoped raw inbound trace for 10 seconds whenever Audrey starts the test battle.
+When the handler receives the verified first cast (`MoveType=1`, `AbilityID=110`, `Round=0`), send an empty `SMSG_PET_BATTLE_ROUND_RESULT` for round 1 with `NextPetBattleState=2`.
 
-For each client packet in that window, record:
+Do not synthesize damage, health changes, cooldowns, or effects yet.
 
-- Numeric opcode
-- Current mapped opcode name
-- Packet payload size
-- Player identity
+The experiment only tests whether the client:
 
-This determines whether clicking attack sends no packet or sends a numeric opcode currently mapped to the wrong symbolic name.
+1. Accepts the round-result packet.
+2. Completes the selected action visually.
+3. Re-enables input for the next round.
+4. Sends a subsequent cast with `Round=1`.
 ## Current Limitations
 
 - Attack remains disabled in the latest documented test

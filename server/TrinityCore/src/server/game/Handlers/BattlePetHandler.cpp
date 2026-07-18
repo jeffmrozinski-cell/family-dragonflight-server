@@ -133,6 +133,145 @@ void WorldSession::HandleBattlePetUpdateNotify(WorldPackets::BattlePet::BattlePe
     GetBattlePetMgr()->UpdateBattlePetData(battlePetUpdateNotify.PetGuid);
 }
 
+namespace
+{
+    struct PetBattleDirectDamageAbility
+    {
+        uint32 AbilityID = 0;
+        uint32 TurnID = 0;
+        uint32 EffectID = 0;
+        uint8 TurnOrder = 0;
+        uint8 EffectOrder = 0;
+        int32 BaseDamage = 0;
+        int32 Accuracy = 0;
+        bool Periodic = false;
+    };
+
+    bool ResolvePetBattleDirectDamageAbility(
+        uint32 abilityID,
+        PetBattleDirectDamageAbility& result,
+        std::string& rejectionReason)
+    {
+        std::vector<BattlePetAbilityTurnEntry const*> turns;
+
+        for (BattlePetAbilityTurnEntry const* turn : sBattlePetAbilityTurnStore)
+        {
+            if (turn && turn->BattlePetAbilityID == abilityID)
+                turns.push_back(turn);
+        }
+
+        if (turns.empty())
+        {
+            rejectionReason = "ability has no DB2 turns";
+            return false;
+        }
+
+        std::sort(
+            turns.begin(),
+            turns.end(),
+            [](BattlePetAbilityTurnEntry const* left,
+               BattlePetAbilityTurnEntry const* right)
+            {
+                if (left->OrderIndex != right->OrderIndex)
+                    return left->OrderIndex < right->OrderIndex;
+
+                return left->ID < right->ID;
+            });
+
+        if (turns.size() != 1)
+        {
+            rejectionReason = "only single-turn abilities are supported";
+            return false;
+        }
+
+        BattlePetAbilityTurnEntry const* turn = turns.front();
+
+        if (turn->TurnTypeEnum != 0 || turn->EventTypeEnum != -1)
+        {
+            rejectionReason = "turn is not an immediate normal cast";
+            return false;
+        }
+
+        std::vector<BattlePetAbilityEffectEntry const*> effects;
+
+        for (BattlePetAbilityEffectEntry const* effect :
+            sBattlePetAbilityEffectStore)
+        {
+            if (effect &&
+                effect->BattlePetAbilityTurnID == turn->ID)
+            {
+                effects.push_back(effect);
+            }
+        }
+
+        std::sort(
+            effects.begin(),
+            effects.end(),
+            [](BattlePetAbilityEffectEntry const* left,
+               BattlePetAbilityEffectEntry const* right)
+            {
+                if (left->OrderIndex != right->OrderIndex)
+                    return left->OrderIndex < right->OrderIndex;
+
+                return left->ID < right->ID;
+            });
+
+        if (effects.size() != 1)
+        {
+            rejectionReason =
+                "only one-effect abilities are supported";
+            return false;
+        }
+
+        BattlePetAbilityEffectEntry const* effect = effects.front();
+
+        if (effect->BattlePetEffectPropertiesID != 24)
+        {
+            rejectionReason =
+                "effect property is not supported direct damage";
+            return false;
+        }
+
+        if (effect->Param[2] != 0)
+        {
+            rejectionReason =
+                "periodic direct damage is not supported yet";
+            return false;
+        }
+
+        if (effect->Param[0] <= 0)
+        {
+            rejectionReason =
+                "direct-damage base amount is not positive";
+            return false;
+        }
+
+        if (effect->Param[1] <= 0)
+        {
+            rejectionReason =
+                "direct-damage accuracy is not positive";
+            return false;
+        }
+
+        result.AbilityID = abilityID;
+        result.TurnID = turn->ID;
+        result.EffectID = effect->ID;
+        result.TurnOrder = turn->OrderIndex;
+        result.EffectOrder = effect->OrderIndex;
+        result.BaseDamage = effect->Param[0];
+        result.Accuracy = effect->Param[1];
+        result.Periodic = effect->Param[2] != 0;
+        return true;
+    }
+
+    int32 CalculatePetBattleDirectDamage(
+        int32 baseDamage,
+        int32 rawPower)
+    {
+        int32 const powerPercent = rawPower * 5 / 100;
+        return baseDamage + (baseDamage * powerPercent / 100);
+    }
+}
 void WorldSession::HandlePetBattleInput(WorldPackets::BattlePet::PetBattleInput& packet)
 {
     TC_LOG_ERROR("network.opcode",
@@ -221,7 +360,6 @@ void WorldSession::HandlePetBattleInput(WorldPackets::BattlePet::PetBattleInput&
     }
 
     if (packet.MoveType != 1 ||
-        packet.AbilityID != 110 ||
         packet.Round < 0 ||
         uint32(packet.Round) != state.Round ||
         state.Finalizing)
@@ -237,17 +375,50 @@ void WorldSession::HandlePetBattleInput(WorldPackets::BattlePet::PetBattleInput&
         return;
     }
 
+    PetBattleDirectDamageAbility playerAbility;
+    std::string playerAbilityRejection;
+
+    if (!ResolvePetBattleDirectDamageAbility(
+            packet.AbilityID,
+            playerAbility,
+            playerAbilityRejection))
+    {
+        TC_LOG_ERROR("network.opcode",
+            "Pet battle ability rejected without consuming round: player={}, ability={}, round={}, reason={}",
+            _player->GetGUID().ToString(),
+            packet.AbilityID,
+            state.Round,
+            playerAbilityRejection);
+        return;
+    }
+
+    PetBattleDirectDamageAbility opponentAbility;
+    std::string opponentAbilityRejection;
+
+    if (!ResolvePetBattleDirectDamageAbility(
+            110,
+            opponentAbility,
+            opponentAbilityRejection))
+    {
+        TC_LOG_ERROR("network.opcode",
+            "Pet battle opponent ability resolution failed: player={}, ability=110, round={}, reason={}",
+            _player->GetGUID().ToString(),
+            state.Round,
+            opponentAbilityRejection);
+        return;
+    }
+
     int32 const playerHealthBefore = state.PlayerHealth;
     int32 const opponentHealthBefore = state.OpponentHealth;
 
-    int32 const baseDamage = 20;
-    int32 const playerPowerPercent = state.PlayerRawPower * 5 / 100;
-    int32 const opponentPowerPercent = state.OpponentRawPower * 5 / 100;
-
     int32 const playerDamage =
-        baseDamage + (baseDamage * playerPowerPercent / 100);
+        CalculatePetBattleDirectDamage(
+            playerAbility.BaseDamage,
+            state.PlayerRawPower);
     int32 const opponentDamage =
-        baseDamage + (baseDamage * opponentPowerPercent / 100);
+        CalculatePetBattleDirectDamage(
+            opponentAbility.BaseDamage,
+            state.OpponentRawPower);
 
     state.OpponentHealth =
         std::max<int32>(0, state.OpponentHealth - playerDamage);
@@ -273,7 +444,7 @@ void WorldSession::HandlePetBattleInput(WorldPackets::BattlePet::PetBattleInput&
     roundResult.MsgData.RoundTimeSecs[1] = 0;
 
     WorldPackets::BattlePet::PetBattleEffect playerAttack;
-    playerAttack.AbilityEffectID = 277;
+    playerAttack.AbilityEffectID = playerAbility.EffectID;
     playerAttack.Flags = lethalRound ? uint16(0x1000) : uint16(0);
     playerAttack.SourceAuraInstanceID = 0;
     playerAttack.TurnInstanceID = 1;
@@ -317,7 +488,7 @@ void WorldSession::HandlePetBattleInput(WorldPackets::BattlePet::PetBattleInput&
     else
     {
         WorldPackets::BattlePet::PetBattleEffect opponentAttack;
-        opponentAttack.AbilityEffectID = 277;
+        opponentAttack.AbilityEffectID = opponentAbility.EffectID;
         opponentAttack.Flags = 0;
         opponentAttack.SourceAuraInstanceID = 0;
         opponentAttack.TurnInstanceID = 2;
@@ -338,11 +509,21 @@ void WorldSession::HandlePetBattleInput(WorldPackets::BattlePet::PetBattleInput&
     SendPacket(roundResult.Write());
 
     TC_LOG_ERROR("network.opcode",
-        "Pet battle stateful round sent: player={}, clientRound={}, serverRound={}, playerDamage={}, opponentDamage={}, playerHealthBefore={}, playerHealthAfter={}, opponentHealthBefore={}, opponentHealthAfter={}, lethal={}, finalizing={}",
+        "Pet battle DB2 direct-damage round sent: player={}, clientRound={}, serverRound={}, playerAbility={}, playerTurn={}, playerEffect={}, playerProperty=24, playerBaseDamage={}, playerAccuracy={}, playerDamage={}, opponentAbility={}, opponentTurn={}, opponentEffect={}, opponentBaseDamage={}, opponentAccuracy={}, opponentDamage={}, playerHealthBefore={}, playerHealthAfter={}, opponentHealthBefore={}, opponentHealthAfter={}, lethal={}, finalizing={}",
         _player->GetGUID().ToString(),
         packet.Round,
         state.Round,
+        playerAbility.AbilityID,
+        playerAbility.TurnID,
+        playerAbility.EffectID,
+        playerAbility.BaseDamage,
+        playerAbility.Accuracy,
         playerDamage,
+        opponentAbility.AbilityID,
+        opponentAbility.TurnID,
+        opponentAbility.EffectID,
+        opponentAbility.BaseDamage,
+        opponentAbility.Accuracy,
         lethalRound ? 0 : opponentDamage,
         playerHealthBefore,
         state.PlayerHealth,

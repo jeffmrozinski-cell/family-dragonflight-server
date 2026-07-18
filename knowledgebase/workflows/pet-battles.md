@@ -694,6 +694,49 @@ Verified outcomes:
 - Five-round lethal battle: clean victory animation, victory music, final notify, and state cleanup.
 - Manual forfeit after round 3: expected forfeit behavior and state cleanup at player/opponent health 55.
 - Early input spam: no round desynchronization and no stuck battle.
+## Verified DB2 Direct-Damage Ability Execution
+
+The stateful round engine no longer hardcodes ability 110's effect metadata or base damage. The submitted player ability and the opponent ability are resolved from local Dragonflight DB2 data.
+
+The first supported generic execution shape is deliberately fail-closed:
+
+```text
+Exactly one BattlePetAbilityTurn row
+TurnTypeEnum = 0
+EventTypeEnum = -1
+Exactly one BattlePetAbilityEffect row
+BattlePetEffectPropertiesID = 24
+Param[2] = 0 (not periodic)
+Param[0] > 0 (base damage)
+Param[1] > 0 (accuracy)
+```
+
+For a supported direct-damage ability:
+
+- `BattlePetAbilityTurn.ID` supplies the resolved turn ID.
+- `BattlePetAbilityEffect.ID` supplies the packet `AbilityEffectID`.
+- `Param[0]` supplies base damage.
+- `Param[1]` supplies accuracy metadata.
+- Current caster raw power supplies the power contribution.
+- Unsupported, malformed, multi-turn, multi-effect, or periodic abilities are rejected without consuming the round.
+
+Verified Dragonflight ability 110 resolution:
+
+```text
+AbilityID: 110
+TurnID: 254
+Turn order: 1
+EffectID: 277
+Effect order: 1
+Effect property: 24
+Base damage: 20
+Accuracy: 100
+Periodic: false
+Raw power: 1020
+Calculated damage: 30
+```
+
+Both player and opponent ability 110 passed through the same resolver for all five rounds. The client-visible behavior remained unchanged, and the battle completed through the previously verified lethal, delayed-finalization, victory-music, final-notify, and cleanup sequence.
 ## Current Experiment
 
 When the handler receives the verified first cast (`MoveType=1`, `AbilityID=110`, `Round=0`), send an empty `SMSG_PET_BATTLE_ROUND_RESULT` for round 1 with `NextPetBattleState=2`.

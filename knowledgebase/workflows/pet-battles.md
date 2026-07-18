@@ -575,6 +575,34 @@ Critical damage: 50
 ```
 
 The donor implementation appears to roll the target's critical chance. The Dragonflight implementation should use the caster's critical chance.
+## Verified Calculated Damage and Final Packet Teardown
+
+Ability 110 produces deterministic normal damage for the current level-one species-75 fixture:
+
+```text
+Base damage: 20
+Raw power: 1020
+Power modifier: 51 percent
+Normal damage: 30
+Accuracy: 100 percent
+```
+
+The first two reciprocal rounds displayed exactly 30 damage to each pet.
+
+A forced critical on the third player attack used event flag `0x0004`, produced calculated damage 50, and successfully sent the lethal transition:
+
+```text
+Opponent health: 0
+Next state: 3
+Death state ID: 1
+PetXDied: [3]
+```
+
+The newly ported final-round and finished packets were accepted and closed the pet-battle UI.
+
+Sending `SMSG_PET_BATTLE_FINAL_ROUND` and `SMSG_PET_BATTLE_FINISHED` immediately after the lethal round closes the UI before the lethal attack animation can play. Finalization therefore needs to be delayed or driven by the client final-notify handshake.
+
+The lethal round has no opponent counterattack. Player health remains 85 after the second reciprocal round; any lethal-round diagnostic reporting 55 is incorrect.
 ## Current Experiment
 
 When the handler receives the verified first cast (`MoveType=1`, `AbilityID=110`, `Round=0`), send an empty `SMSG_PET_BATTLE_ROUND_RESULT` for round 1 with `NextPetBattleState=2`.

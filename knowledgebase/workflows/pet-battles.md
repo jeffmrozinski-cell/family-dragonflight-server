@@ -603,6 +603,24 @@ The newly ported final-round and finished packets were accepted and closed the p
 Sending `SMSG_PET_BATTLE_FINAL_ROUND` and `SMSG_PET_BATTLE_FINISHED` immediately after the lethal round closes the UI before the lethal attack animation can play. Finalization therefore needs to be delayed or driven by the client final-notify handshake.
 
 The lethal round has no opponent counterattack. Player health remains 85 after the second reciprocal round; any lethal-round diagnostic reporting 55 is incorrect.
+## Verified Delayed Finalization Handshake
+
+Immediate finalization suppresses the lethal attack animation. Delaying the final-round packet allows the lethal animation and cleanly completes the battle.
+
+Verified sequence:
+
+```text
+1. Send lethal round result.
+2. Wait 1800 ms.
+3. Send SMSG_PET_BATTLE_FINAL_ROUND.
+4. Client sends CMSG_PET_BATTLE_INPUT with MoveType 4.
+5. Client sends CMSG_PET_BATTLE_FINAL_NOTIFY.
+6. Server sends SMSG_PET_BATTLE_FINISHED.
+```
+
+The native `Unit::m_Events.AddEventAtOffset` API is valid for scheduling the delayed final-round packet. Packet objects themselves are noncopyable, so delayed callbacks must capture plain values and construct the packet inside the callback.
+
+The lethal round sent no opponent damage effect and left player health at 85. Any apparent opponent attack after death was visual only.
 ## Current Experiment
 
 When the handler receives the verified first cast (`MoveType=1`, `AbilityID=110`, `Round=0`), send an empty `SMSG_PET_BATTLE_ROUND_RESULT` for round 1 with `NextPetBattleState=2`.

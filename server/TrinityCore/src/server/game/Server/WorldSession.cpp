@@ -20,6 +20,8 @@
 */
 
 #include "WorldSession.h"
+#include <mutex>
+#include <unordered_map>
 #include "QueryHolder.h"
 #include "AccountMgr.h"
 #include "AuthenticationPackets.h"
@@ -55,9 +57,29 @@
 #include "WorldSocket.h"
 #include <boost/circular_buffer.hpp>
 
-namespace {
-
+namespace
+{
 std::string const DefaultPlayerName = "<none>";
+
+std::mutex PetBattleOpcodeTraceMutex;
+std::unordered_map<uint32, time_t> PetBattleOpcodeTraceUntilByAccount;
+
+bool IsPetBattleOpcodeTraceActive(uint32 accountId, time_t currentTime)
+{
+    std::lock_guard<std::mutex> lock(PetBattleOpcodeTraceMutex);
+
+    auto itr = PetBattleOpcodeTraceUntilByAccount.find(accountId);
+    if (itr == PetBattleOpcodeTraceUntilByAccount.end())
+        return false;
+
+    if (currentTime > itr->second)
+    {
+        PetBattleOpcodeTraceUntilByAccount.erase(itr);
+        return false;
+    }
+
+    return true;
+}
 
 } // namespace
 
@@ -299,6 +321,62 @@ void WorldSession::QueuePacket(WorldPacket* new_packet)
 {
     _recvQueue.add(new_packet);
 }
+void WorldSession::BeginPetBattleOpcodeTrace(uint32 durationSeconds)
+{
+    std::lock_guard<std::mutex> lock(PetBattleOpcodeTraceMutex);
+    PetBattleOpcodeTraceUntilByAccount[GetAccountId()] =
+        GameTime::GetGameTime() + durationSeconds;
+
+    TC_LOG_ERROR("network.opcode",
+        "Pet battle test raw inbound trace started: player={}, account={}, durationSecs={}",
+        GetPlayerInfo(),
+        GetAccountId(),
+        durationSeconds);
+}
+
+void WorldSession::BeginPetBattleTestState(
+    int32 playerHealth,
+    int32 playerMaxHealth,
+    int32 playerRawPower,
+    int32 opponentHealth,
+    int32 opponentMaxHealth,
+    int32 opponentRawPower)
+{
+    _petBattleTestState = {};
+    _petBattleTestState.Active = true;
+    _petBattleTestState.PlayerHealth = playerHealth;
+    _petBattleTestState.PlayerMaxHealth = playerMaxHealth;
+    _petBattleTestState.PlayerRawPower = playerRawPower;
+    _petBattleTestState.OpponentHealth = opponentHealth;
+    _petBattleTestState.OpponentMaxHealth = opponentMaxHealth;
+    _petBattleTestState.OpponentRawPower = opponentRawPower;
+
+    TC_LOG_ERROR("network.opcode",
+        "Pet battle test state initialized: player={}, round=0, playerHealth={}/{}, playerRawPower={}, opponentHealth={}/{}, opponentRawPower={}",
+        GetPlayerInfo(),
+        playerHealth,
+        playerMaxHealth,
+        playerRawPower,
+        opponentHealth,
+        opponentMaxHealth,
+        opponentRawPower);
+}
+
+void WorldSession::ClearPetBattleTestState()
+{
+    if (_petBattleTestState.Active)
+    {
+        TC_LOG_ERROR("network.opcode",
+            "Pet battle test state cleared: player={}, round={}, playerHealth={}, opponentHealth={}, finalizing={}",
+            GetPlayerInfo(),
+            _petBattleTestState.Round,
+            _petBattleTestState.PlayerHealth,
+            _petBattleTestState.OpponentHealth,
+            _petBattleTestState.Finalizing);
+    }
+
+    _petBattleTestState = {};
+}
 
 /// Logging helper for unexpected opcodes
 void WorldSession::LogUnexpectedOpcode(WorldPacket* packet, char const* status, const char *reason)
@@ -342,6 +420,17 @@ bool WorldSession::Update(uint32 diff, PacketFilter& updater)
     {
         OpcodeClient opcode = static_cast<OpcodeClient>(packet->GetOpcode());
         ClientOpcodeHandler const* opHandle = opcodeTable[opcode];
+        if (IsPetBattleOpcodeTraceActive(GetAccountId(), currentTime))
+        {
+            TC_LOG_ERROR("network.opcode",
+                "Pet battle test raw inbound: player={}, account={}, opcode={} (0x{:04X}), mappedName={}, payloadBytes={}",
+                GetPlayerInfo(),
+                GetAccountId(),
+                packet->GetOpcode(),
+                packet->GetOpcode(),
+                opHandle ? opHandle->Name : "<no handler>",
+                packet->size());
+        }
         TC_METRIC_DETAILED_TIMER("worldsession_update_opcode_time", TC_METRIC_TAG("opcode", opHandle->Name));
 
         try

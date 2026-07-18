@@ -338,7 +338,19 @@ ByteBuffer& operator<<(ByteBuffer& data, WorldPackets::BattlePet::PetBattleEffec
     data.WriteBits(target.Type, 4);
     data << int8(target.Petx);
 
-    // Type 0 (front pet) has no additional payload.
+    switch (target.Type)
+    {
+        case WorldPackets::BattlePet::PET_BATTLE_EFFECT_TARGET_EX_STATE:
+            data << uint32(target.StateID);
+            data << int32(target.StateValue);
+            break;
+        case WorldPackets::BattlePet::PET_BATTLE_EFFECT_TARGET_EX_PET:
+            data << int32(target.Health);
+            break;
+        default:
+            break;
+    }
+
     return data;
 }
 
@@ -395,15 +407,104 @@ WorldPacket const* WorldPackets::BattlePet::PetBattleRound::Write()
     return &_worldPacket;
 }
 
+ByteBuffer& operator<<(ByteBuffer& data, WorldPackets::BattlePet::PetBattleFinalPet const& pet)
+{
+    data << pet.Guid;
+    data << uint16(pet.Level);
+    data << uint16(pet.Xp);
+    data << uint32(pet.Health);
+    data << uint32(pet.MaxHealth);
+    data << uint16(pet.InitialLevel);
+    data << uint8(pet.Pboid);
+
+    data.WriteBit(pet.Captured);
+    data.WriteBit(pet.SeenAction);
+    data.WriteBit(pet.Caged);
+    data.WriteBit(pet.AwardedXP);
+    data.FlushBits();
+
+    return data;
+}
+
+ByteBuffer& operator<<(ByteBuffer& data, WorldPackets::BattlePet::PetBattleFinalRoundResult const& update)
+{
+    data.FlushBits();
+    data.WriteBit(update.Abandoned);
+    data.WriteBit(update.PvpBattle);
+
+    for (bool winner : update.Winner)
+        data.WriteBit(winner);
+
+    data.FlushBits();
+
+    for (uint32 npcCreatureID : update.NpcCreatureID)
+        data << uint32(npcCreatureID);
+
+    data << uint32(update.Pets.size());
+
+    for (WorldPackets::BattlePet::PetBattleFinalPet const& pet : update.Pets)
+        data << pet;
+
+    return data;
+}
+
+WorldPacket const* WorldPackets::BattlePet::PetBattleFinalRound::Write()
+{
+    _worldPacket << MsgData;
+    return &_worldPacket;
+}
+
 void WorldPackets::BattlePet::PetBattleInput::Read()
 {
+    TC_LOG_ERROR("network.opcode",
+        "Pet battle test input parser begin: bytes={}, rpos={}, wpos={}",
+        _worldPacket.size(),
+        _worldPacket.rpos(),
+        _worldPacket.wpos());
+    _worldPacket.hexlike();
+
     _worldPacket >> MoveType;
+    TC_LOG_ERROR("network.opcode",
+        "Pet battle test input parser after MoveType: value={}, rpos={}",
+        MoveType,
+        _worldPacket.rpos());
+
     _worldPacket >> NewFrontPet;
+    TC_LOG_ERROR("network.opcode",
+        "Pet battle test input parser after NewFrontPet: value={}, rpos={}",
+        NewFrontPet,
+        _worldPacket.rpos());
+
     _worldPacket >> DebugFlags;
+    TC_LOG_ERROR("network.opcode",
+        "Pet battle test input parser after DebugFlags: value={}, rpos={}",
+        DebugFlags,
+        _worldPacket.rpos());
+
     _worldPacket >> BattleInterrupted;
+    TC_LOG_ERROR("network.opcode",
+        "Pet battle test input parser after BattleInterrupted: value={}, rpos={}",
+        BattleInterrupted,
+        _worldPacket.rpos());
+
     _worldPacket >> AbilityID;
+    TC_LOG_ERROR("network.opcode",
+        "Pet battle test input parser after AbilityID: value={}, rpos={}",
+        AbilityID,
+        _worldPacket.rpos());
+
     _worldPacket >> Round;
+    TC_LOG_ERROR("network.opcode",
+        "Pet battle test input parser after Round: value={}, rpos={}",
+        Round,
+        _worldPacket.rpos());
+
     IgnoreAbandonPenalty = _worldPacket.ReadBit();
+    TC_LOG_ERROR("network.opcode",
+        "Pet battle test input parser complete: ignoreAbandonPenalty={}, rpos={}, wpos={}",
+        IgnoreAbandonPenalty,
+        _worldPacket.rpos(),
+        _worldPacket.wpos());
 }
 
 void WorldPackets::BattlePet::PetBattleReplaceFrontPet::Read()

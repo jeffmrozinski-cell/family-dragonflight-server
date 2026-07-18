@@ -637,6 +637,63 @@ Death state: ID 1, value 1
 ```
 
 This preserves the lethal hit, correct death animation, `PetXDied`, delayed finalization, final-notify handshake, and clean battle exit without the dead opponent lunging.
+## Verified Session-Owned Stateful Battle Loop
+
+The Audrey test battle now uses explicit state owned by `WorldSession` rather than hardcoded round-to-health tables.
+
+State initialized from the actual battle participants includes:
+
+```text
+Active
+ReadyForInput
+Finalizing
+Round
+PlayerHealth
+PlayerMaxHealth
+PlayerRawPower
+OpponentHealth
+OpponentMaxHealth
+OpponentRawPower
+```
+
+Verified behavior:
+
+- Initial health and raw power are copied from the actual player and opponent pet data.
+- Ability 110 computes 30 normal damage from base damage 20 and raw power 1020.
+- Each accepted round updates the stored health values.
+- Client round must exactly equal the server-owned current round.
+- Opponent death is detected naturally when current health reaches zero.
+- The verified death-state and delayed-finalization packet sequence is reused.
+- The current 145-health fixture reaches lethal damage on the fifth 30-damage attack.
+- The winner retains 25 health because the dead opponent does not counterattack.
+
+### Opening Input Rail
+
+Combat input is not accepted until the delayed replacements-made packet opens the battle:
+
+```text
+ReadyForInput = false at initialization
+Early attacks are ignored without changing round or health
+Replacements-made sets ReadyForInput = true
+Round 0 then proceeds normally
+```
+
+This was verified while continuously spamming the ability hotkey. An early round-0 input was ignored, replacements-made opened the battle, and the following round-0 input began the normal five-round battle.
+
+### Finalization Rail
+
+Client finalization messages do not override live server state:
+
+- `MoveType 4` is accepted as a final acknowledgement only when `Finalizing` is true.
+- A premature `MoveType 4` resynchronizes the current live round instead of ending it.
+- `CMSG_PET_BATTLE_FINAL_NOTIFY` sends `SMSG_PET_BATTLE_FINISHED` only when the server is already finalizing.
+- A normal quit/forfeit sends the finished packet and clears battle state without entering the victory path.
+
+Verified outcomes:
+
+- Five-round lethal battle: clean victory animation, victory music, final notify, and state cleanup.
+- Manual forfeit after round 3: expected forfeit behavior and state cleanup at player/opponent health 55.
+- Early input spam: no round desynchronization and no stuck battle.
 ## Current Experiment
 
 When the handler receives the verified first cast (`MoveType=1`, `AbilityID=110`, `Round=0`), send an empty `SMSG_PET_BATTLE_ROUND_RESULT` for round 1 with `NextPetBattleState=2`.

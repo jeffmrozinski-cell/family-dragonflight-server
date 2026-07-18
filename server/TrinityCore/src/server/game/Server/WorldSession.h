@@ -1060,7 +1060,32 @@ class TC_GAME_API WorldSession
         // May kick player on false depending on world config (handler should abort)
         bool DisallowHyperlinksAndMaybeKick(std::string const& str);
 
+        struct PetBattleTestState
+        {
+            bool Active = false;
+            bool ReadyForInput = false;
+            bool Finalizing = false;
+            uint32 Round = 0;
+            int32 PlayerHealth = 0;
+            int32 PlayerMaxHealth = 0;
+            int32 PlayerRawPower = 0;
+            int32 OpponentHealth = 0;
+            int32 OpponentMaxHealth = 0;
+            int32 OpponentRawPower = 0;
+        };
+
         void QueuePacket(WorldPacket* new_packet);
+        void BeginPetBattleOpcodeTrace(uint32 durationSeconds);
+        void BeginPetBattleTestState(
+            int32 playerHealth,
+            int32 playerMaxHealth,
+            int32 playerRawPower,
+            int32 opponentHealth,
+            int32 opponentMaxHealth,
+            int32 opponentRawPower);
+        PetBattleTestState& GetPetBattleTestState() { return _petBattleTestState; }
+        PetBattleTestState const& GetPetBattleTestState() const { return _petBattleTestState; }
+        void ClearPetBattleTestState();
         bool Update(uint32 diff, PacketFilter& updater);
 
         /// Handle the authentication waiting queue (to be completed)
@@ -1892,6 +1917,7 @@ class TC_GAME_API WorldSession
         QueryCallbackProcessor _queryProcessor;
         AsyncCallbackProcessor<TransactionCallback> _transactionCallbacks;
         AsyncCallbackProcessor<SQLQueryHolderCallback> _queryHolderProcessor;
+        PetBattleTestState _petBattleTestState;
 
     friend class World;
     protected:

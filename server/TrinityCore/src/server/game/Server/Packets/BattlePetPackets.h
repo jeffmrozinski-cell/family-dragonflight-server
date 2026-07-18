@@ -343,10 +343,25 @@ namespace WorldPackets
             PetBattleFullUpdate MsgData;
         };
 
+        enum PetBattleEffectTargetType : uint8
+        {
+            PET_BATTLE_EFFECT_TARGET_EX_FRONT_PET = 0,
+            PET_BATTLE_EFFECT_TARGET_EX_AURA = 1,
+            PET_BATTLE_EFFECT_TARGET_EX_STATE = 2,
+            PET_BATTLE_EFFECT_TARGET_EX_PET = 3,
+            PET_BATTLE_EFFECT_TARGET_EX_STAT_CHANGE = 4,
+            PET_BATTLE_EFFECT_TARGET_EX_TRIGGER_ABILITY = 5,
+            PET_BATTLE_EFFECT_TARGET_EX_ABILITY_CHANGE = 6,
+            PET_BATTLE_EFFECT_TARGET_EX_NPC_EMOTE = 7
+        };
+
         struct PetBattleEffectTarget
         {
-            uint8 Type = 0;
+            uint8 Type = PET_BATTLE_EFFECT_TARGET_EX_FRONT_PET;
             int8 Petx = 0;
+            int32 Health = 0;
+            uint32 StateID = 0;
+            int32 StateValue = 0;
         };
 
         struct PetBattleEffect
@@ -381,6 +396,40 @@ namespace WorldPackets
             WorldPacket const* Write() override;
 
             PetBattleRoundResult MsgData;
+        };
+
+        struct PetBattleFinalPet
+        {
+            ObjectGuid Guid;
+            uint16 Level = 0;
+            uint16 Xp = 0;
+            uint32 Health = 0;
+            uint32 MaxHealth = 0;
+            uint16 InitialLevel = 0;
+            uint8 Pboid = 0;
+            bool Captured = false;
+            bool Caged = false;
+            bool SeenAction = false;
+            bool AwardedXP = false;
+        };
+
+        struct PetBattleFinalRoundResult
+        {
+            bool Abandoned = false;
+            bool PvpBattle = false;
+            std::array<bool, PetBattleParticipantCount> Winner = {};
+            std::array<uint32, PetBattleParticipantCount> NpcCreatureID = {};
+            std::vector<PetBattleFinalPet> Pets;
+        };
+
+        class PetBattleFinalRound final : public ServerPacket
+        {
+        public:
+            PetBattleFinalRound() : ServerPacket(SMSG_PET_BATTLE_FINAL_ROUND) { }
+
+            WorldPacket const* Write() override;
+
+            PetBattleFinalRoundResult MsgData;
         };
 
         class PetBattleFinished final : public ServerPacket
@@ -444,5 +493,7 @@ ByteBuffer& operator<<(ByteBuffer& data, WorldPackets::BattlePet::PetBattleFullU
 ByteBuffer& operator<<(ByteBuffer& data, WorldPackets::BattlePet::PetBattleEffectTarget const& target);
 ByteBuffer& operator<<(ByteBuffer& data, WorldPackets::BattlePet::PetBattleEffect const& effect);
 ByteBuffer& operator<<(ByteBuffer& data, WorldPackets::BattlePet::PetBattleRoundResult const& update);
+ByteBuffer& operator<<(ByteBuffer& data, WorldPackets::BattlePet::PetBattleFinalPet const& pet);
+ByteBuffer& operator<<(ByteBuffer& data, WorldPackets::BattlePet::PetBattleFinalRoundResult const& update);
 
 #endif // BattlePetPackets_h__

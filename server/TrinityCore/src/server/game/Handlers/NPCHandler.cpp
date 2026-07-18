@@ -615,6 +615,64 @@ void WorldSession::HandleGossipSelectOptionOpcode(WorldPackets::NPC::GossipSelec
 
         firstRound.MsgData.NextInputFlags[0] = 0x00;
 
+        uint32 ability110TurnCount = 0;
+        uint32 ability110EffectCount = 0;
+
+        for (BattlePetAbilityTurnEntry const* turnEntry : sBattlePetAbilityTurnStore)
+        {
+            if (!turnEntry || turnEntry->BattlePetAbilityID != 110)
+                continue;
+
+            ++ability110TurnCount;
+
+            TC_LOG_ERROR("network.opcode",
+                "Pet battle test ability 110 DB2 turn: id={}, orderIndex={}, turnType={}, eventType={}, visualId={}",
+                turnEntry->ID,
+                turnEntry->OrderIndex,
+                turnEntry->TurnTypeEnum,
+                turnEntry->EventTypeEnum,
+                turnEntry->BattlePetVisualID);
+
+            for (BattlePetAbilityEffectEntry const* effectEntry : sBattlePetAbilityEffectStore)
+            {
+                if (!effectEntry ||
+                    effectEntry->BattlePetAbilityTurnID != turnEntry->ID)
+                    continue;
+
+                ++ability110EffectCount;
+
+                TC_LOG_ERROR("network.opcode",
+                    "Pet battle test ability 110 DB2 effect: id={}, turnId={}, orderIndex={}, propertyId={}, auraAbilityId={}, visualId={}, params=[{},{},{},{},{},{}]",
+                    effectEntry->ID,
+                    effectEntry->BattlePetAbilityTurnID,
+                    effectEntry->OrderIndex,
+                    effectEntry->BattlePetEffectPropertiesID,
+                    effectEntry->AuraBattlePetAbilityID,
+                    effectEntry->BattlePetVisualID,
+                    effectEntry->Param[0],
+                    effectEntry->Param[1],
+                    effectEntry->Param[2],
+                    effectEntry->Param[3],
+                    effectEntry->Param[4],
+                    effectEntry->Param[5]);
+            }
+        }
+
+        TC_LOG_ERROR("network.opcode",
+            "Pet battle test ability 110 DB2 summary: turns={}, effects={}",
+            ability110TurnCount,
+            ability110EffectCount);
+
+        BeginPetBattleTestState(
+            playerPet.Health,
+            playerPet.MaxHealth,
+            playerCombatStates[0],
+            opponentBattlePet.PacketInfo.Health,
+            opponentBattlePet.PacketInfo.MaxHealth,
+            opponentCombatStates[0]);
+
+        BeginPetBattleOpcodeTrace(60);
+
         SendPacket(initialUpdate.Write());
         SendPacket(firstRound.Write());
 
@@ -626,10 +684,19 @@ void WorldSession::HandleGossipSelectOptionOpcode(WorldPackets::NPC::GossipSelec
                     !battlePlayer->GetSession())
                     return;
 
+                WorldSession* battleSession = battlePlayer->GetSession();
+                WorldSession::PetBattleTestState& battleState =
+                    battleSession->GetPetBattleTestState();
+
+                if (!battleState.Active || battleState.Finalizing)
+                    return;
+
+                battleState.ReadyForInput = true;
+
                 WorldPackets::BattlePet::PetBattleRound replacementsMade(
                     SMSG_PET_BATTLE_REPLACEMENTS_MADE);
 
-                replacementsMade.MsgData.CurRound = 0;
+                replacementsMade.MsgData.CurRound = battleState.Round;
                 replacementsMade.MsgData.NextPetBattleState = 2;
                 replacementsMade.MsgData.NextInputFlags[0] = 0x00;
                 replacementsMade.MsgData.NextInputFlags[1] = 0x07;
@@ -642,8 +709,9 @@ void WorldSession::HandleGossipSelectOptionOpcode(WorldPackets::NPC::GossipSelec
                     replacementsMade.Write());
 
                 TC_LOG_INFO("server.loading",
-                    "Pet battle test normal replacements-made sent: player={}, delayMs=1800, nextState=2, playerRoundTimeSecs=30",
-                    battlePlayer->GetGUID().ToString());
+                    "Pet battle test normal replacements-made sent: player={}, delayMs=1800, round={}, readyForInput=true, nextState=2, playerRoundTimeSecs=30",
+                    battlePlayer->GetGUID().ToString(),
+                    battleState.Round);
             },
             std::chrono::milliseconds(1800));
 

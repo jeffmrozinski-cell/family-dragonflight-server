@@ -737,6 +737,48 @@ Calculated damage: 30
 ```
 
 Both player and opponent ability 110 passed through the same resolver for all five rounds. The client-visible behavior remained unchanged, and the battle completed through the previously verified lethal, delayed-finalization, victory-music, final-notify, and cleanup sequence.
+## Verified Battlefield Location Handshake
+
+The pet-battle battlefield is established before `SMSG_PET_BATTLE_INITIAL_UPDATE`.
+
+The normal protocol includes a location handshake:
+
+1. A battle location contains:
+   - `LocationResult`
+   - `BattleOrigin` as `XYZO`
+   - two participant positions as `XYZ`
+2. The server sends `SMSG_PET_BATTLE_FINALIZE_LOCATION`.
+3. The client uses that geometry for battlefield placement.
+4. The normal initial-update and round packets follow afterward.
+
+The gossip fixture previously skipped this handshake. The client therefore chose a fallback arrangement near Audrey, repeatedly placing the battle camera and pets into nearby tree geometry.
+
+The local Dragonflight implementation now includes:
+
+- `PetBattleLocation`
+- `PetBattleFinalizeLocation`
+- Dragonflight position serialization through `TaggedPosition`
+- enabled server sending for `SMSG_PET_BATTLE_FINALIZE_LOCATION`
+- an explicit test arena generated from the player's current position and facing
+
+Verified fixture geometry:
+
+```text
+Battle center: 6 yards in front of the player
+Player position: 4 yards behind the center
+Opponent position: 4 yards beyond the center
+Axis: player's current facing
+```
+
+Runtime verification confirmed:
+
+- build and runtime executable hashes matched
+- no `Prevented sending disabled opcode` warning occurred
+- the server logged the explicit origin and both participant positions
+- the battle UI opened in the direction the player was facing
+- existing battle input and teardown behavior remained intact
+
+This establishes the protocol contract. The current fixed geometry is a proof layer, not the final placement system. A production battlefield resolver still needs terrain height, collision, slope, line-of-sight, and alternate-angle validation.
 ## Current Experiment
 
 When the handler receives the verified first cast (`MoveType=1`, `AbilityID=110`, `Round=0`), send an empty `SMSG_PET_BATTLE_ROUND_RESULT` for round 1 with `NextPetBattleState=2`.

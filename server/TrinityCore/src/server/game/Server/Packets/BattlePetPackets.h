@@ -333,6 +333,23 @@ namespace WorldPackets
             bool CanAwardXP = false;
         };
 
+        struct PetBattleLocation
+        {
+            int32 LocationResult = 0;
+            TaggedPosition<Position::XYZO> BattleOrigin;
+            std::array<TaggedPosition<Position::XYZ>, PetBattleParticipantCount> PlayerPositions;
+        };
+
+        class PetBattleFinalizeLocation final : public ServerPacket
+        {
+        public:
+            PetBattleFinalizeLocation() : ServerPacket(SMSG_PET_BATTLE_FINALIZE_LOCATION) { }
+
+            WorldPacket const* Write() override;
+
+            PetBattleLocation Location;
+        };
+
         class PetBattleInitialUpdate final : public ServerPacket
         {
         public:
@@ -484,6 +501,7 @@ namespace WorldPackets
     }
 }
 
+ByteBuffer& operator<<(ByteBuffer& data, WorldPackets::BattlePet::PetBattleLocation const& location);
 ByteBuffer& operator<<(ByteBuffer& data, WorldPackets::BattlePet::PetBattleAbility const& ability);
 ByteBuffer& operator<<(ByteBuffer& data, WorldPackets::BattlePet::PetBattleAura const& aura);
 ByteBuffer& operator<<(ByteBuffer& data, WorldPackets::BattlePet::PetBattlePetUpdate const& update);

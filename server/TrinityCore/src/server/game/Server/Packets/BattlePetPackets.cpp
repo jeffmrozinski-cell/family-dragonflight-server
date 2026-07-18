@@ -209,6 +209,26 @@ void WorldPackets::BattlePet::BattlePetUpdateNotify::Read()
     _worldPacket >> PetGuid;
 }
 
+ByteBuffer& operator<<(ByteBuffer& data, WorldPackets::BattlePet::PetBattleLocation const& location)
+{
+    data << int32(location.LocationResult);
+    data << location.BattleOrigin;
+
+    for (TaggedPosition<Position::XYZ> const& playerPosition :
+        location.PlayerPositions)
+    {
+        data << playerPosition;
+    }
+
+    return data;
+}
+
+WorldPacket const* WorldPackets::BattlePet::PetBattleFinalizeLocation::Write()
+{
+    _worldPacket << Location;
+    return &_worldPacket;
+}
+
 ByteBuffer& operator<<(ByteBuffer& data, WorldPackets::BattlePet::PetBattleAbility const& ability)
 {
     data << int32(ability.AbilityID);

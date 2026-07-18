@@ -471,6 +471,61 @@ void WorldSession::HandleGossipSelectOptionOpcode(WorldPackets::NPC::GossipSelec
                 opponentBattlePet.PacketInfo.Quality,
                 opponentBattlePet.PacketInfo.Level);
 
+        float const battleFacing = _player->GetOrientation();
+        float const axisX = std::cos(battleFacing);
+        float const axisY = std::sin(battleFacing);
+
+        float const centerDistance = 6.0f;
+        float const participantHalfSpacing = 4.0f;
+
+        Position battleOrigin(
+            _player->GetPositionX() + axisX * centerDistance,
+            _player->GetPositionY() + axisY * centerDistance,
+            _player->GetPositionZ(),
+            battleFacing);
+
+        Position playerBattlePosition(
+            battleOrigin.GetPositionX() - axisX * participantHalfSpacing,
+            battleOrigin.GetPositionY() - axisY * participantHalfSpacing,
+            battleOrigin.GetPositionZ());
+
+        Position opponentBattlePosition(
+            battleOrigin.GetPositionX() + axisX * participantHalfSpacing,
+            battleOrigin.GetPositionY() + axisY * participantHalfSpacing,
+            battleOrigin.GetPositionZ());
+
+        WorldPackets::BattlePet::PetBattleFinalizeLocation finalizeLocation;
+        finalizeLocation.Location.LocationResult = 0;
+        finalizeLocation.Location.BattleOrigin = battleOrigin;
+        finalizeLocation.Location.PlayerPositions[0] = playerBattlePosition;
+        finalizeLocation.Location.PlayerPositions[1] = opponentBattlePosition;
+
+        SendPacket(finalizeLocation.Write());
+
+        TC_LOG_INFO("server.loading",
+            "Pet battle test finalize location sent: player={}, playerWorld=({},{},{},{}), opponentWorld=({},{},{},{}), origin=({},{},{},{}), playerBattle=({},{},{}), opponentBattle=({},{},{}), centerDistance={}, halfSpacing={}",
+            _player->GetGUID().ToString(),
+            _player->GetPositionX(),
+            _player->GetPositionY(),
+            _player->GetPositionZ(),
+            _player->GetOrientation(),
+            unit->GetPositionX(),
+            unit->GetPositionY(),
+            unit->GetPositionZ(),
+            unit->GetOrientation(),
+            battleOrigin.GetPositionX(),
+            battleOrigin.GetPositionY(),
+            battleOrigin.GetPositionZ(),
+            battleOrigin.GetOrientation(),
+            playerBattlePosition.GetPositionX(),
+            playerBattlePosition.GetPositionY(),
+            playerBattlePosition.GetPositionZ(),
+            opponentBattlePosition.GetPositionX(),
+            opponentBattlePosition.GetPositionY(),
+            opponentBattlePosition.GetPositionZ(),
+            centerDistance,
+            participantHalfSpacing);
+
         WorldPackets::BattlePet::PetBattleInitialUpdate initialUpdate;
 
         initialUpdate.MsgData.InitialWildPetGUID = unit->GetGUID();

@@ -535,6 +535,46 @@ The client:
 4. Sent another valid `CMSG_PET_BATTLE_INPUT` with ability 110 and round 1.
 
 The apparent inability to continue was server-side: the temporary handler explicitly rejected every round except round 0.
+## Verified Reciprocal Rounds and Death Transition
+
+The Dragonflight client accepts sustained round progression when each round result contains correctly serialized set-health effects.
+
+Verified reciprocal sequence:
+
+```text
+Client rounds accepted: 0 through 5
+Player effect: ability effect 277, caster PBOID 0
+Opponent effect: ability effect 277, caster PBOID 3
+Turn instances: player 1, opponent 2
+```
+
+Each accepted round reopened input and produced the next `CMSG_PET_BATTLE_INPUT`.
+
+The lethal transition is also structurally accepted:
+
+```text
+Set-health event type: 0
+Set-state event type: 6
+Death state ID: 1
+Catch-or-kill next state: 3
+PetXDied: [3]
+```
+
+A lethal round with opponent health 0, death state 1, and `PetXDied=[3]` stopped normal attack input and moved the client into its post-combat path.
+
+Ability 110 damage metadata and donor formula:
+
+```text
+Base damage: 20
+Accuracy: 100
+Raw power: 1020
+Power contribution: 51 percent
+Normal same-family damage: 30
+Critical flag: 0x0004
+Critical damage: 50
+```
+
+The donor implementation appears to roll the target's critical chance. The Dragonflight implementation should use the caster's critical chance.
 ## Current Experiment
 
 When the handler receives the verified first cast (`MoveType=1`, `AbilityID=110`, `Round=0`), send an empty `SMSG_PET_BATTLE_ROUND_RESULT` for round 1 with `NextPetBattleState=2`.

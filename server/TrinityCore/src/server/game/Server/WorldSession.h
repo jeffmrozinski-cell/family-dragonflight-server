@@ -198,6 +198,7 @@ namespace WorldPackets
 
     namespace BattlePet
     {
+        class PetBattleRequestWild;
         class BattlePetRequestJournal;
         class BattlePetRequestJournalLock;
         class BattlePetSetBattleSlot;
@@ -1065,6 +1066,8 @@ class TC_GAME_API WorldSession
             bool Active = false;
             bool ReadyForInput = false;
             bool Finalizing = false;
+            bool PlayerRooted = false;
+            ObjectGuid ProxyGuid;
             uint32 Round = 0;
             int32 PlayerHealth = 0;
             int32 PlayerMaxHealth = 0;
@@ -1076,16 +1079,26 @@ class TC_GAME_API WorldSession
 
         void QueuePacket(WorldPacket* new_packet);
         void BeginPetBattleOpcodeTrace(uint32 durationSeconds);
+        void StartPetBattleTest(
+            Creature* target,
+            Position const& battleOrigin,
+            Position const& playerBattlePosition,
+            Position const& opponentBattlePosition,
+            int32 locationResult,
+            bool moveTarget,
+            ObjectGuid proxyGuid,
+            char const* experimentId);
         void BeginPetBattleTestState(
             int32 playerHealth,
             int32 playerMaxHealth,
             int32 playerRawPower,
             int32 opponentHealth,
             int32 opponentMaxHealth,
-            int32 opponentRawPower);
+            int32 opponentRawPower,
+            ObjectGuid proxyGuid);
         PetBattleTestState& GetPetBattleTestState() { return _petBattleTestState; }
         PetBattleTestState const& GetPetBattleTestState() const { return _petBattleTestState; }
-        void ClearPetBattleTestState();
+        void ClearPetBattleTestState(char const* reason);
         bool Update(uint32 diff, PacketFilter& updater);
 
         /// Handle the authentication waiting queue (to be completed)
@@ -1849,6 +1862,7 @@ class TC_GAME_API WorldSession
         void HandleBattlePetSummon(WorldPackets::BattlePet::BattlePetSummon& battlePetSummon);
         void HandleBattlePetUpdateNotify(WorldPackets::BattlePet::BattlePetUpdateNotify& battlePetUpdateNotify);
         void HandleCageBattlePet(WorldPackets::BattlePet::CageBattlePet& cageBattlePet);
+        void HandlePetBattleRequestWild(WorldPackets::BattlePet::PetBattleRequestWild& requestWild);
         void HandlePetBattleInput(WorldPackets::BattlePet::PetBattleInput& petBattleInput);
         void HandlePetBattleReplaceFrontPet(WorldPackets::BattlePet::PetBattleReplaceFrontPet& replaceFrontPet);
         void HandlePetBattleFinalNotify(WorldPackets::BattlePet::PetBattleFinalNotify& petBattleFinalNotify);

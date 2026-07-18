@@ -350,6 +350,23 @@ namespace WorldPackets
             PetBattleLocation Location;
         };
 
+        struct PetBattleRequest
+        {
+            ObjectGuid TargetGUID;
+            PetBattleLocation Location;
+        };
+
+        class PetBattleRequestWild final : public ClientPacket
+        {
+        public:
+            PetBattleRequestWild(WorldPacket&& packet) :
+                ClientPacket(CMSG_PET_BATTLE_REQUEST_WILD, std::move(packet)) { }
+
+            void Read() override;
+
+            PetBattleRequest Battle;
+        };
+
         class PetBattleInitialUpdate final : public ServerPacket
         {
         public:
@@ -502,6 +519,7 @@ namespace WorldPackets
 }
 
 ByteBuffer& operator<<(ByteBuffer& data, WorldPackets::BattlePet::PetBattleLocation const& location);
+ByteBuffer& operator>>(ByteBuffer& data, WorldPackets::BattlePet::PetBattleLocation& location);
 ByteBuffer& operator<<(ByteBuffer& data, WorldPackets::BattlePet::PetBattleAbility const& ability);
 ByteBuffer& operator<<(ByteBuffer& data, WorldPackets::BattlePet::PetBattleAura const& aura);
 ByteBuffer& operator<<(ByteBuffer& data, WorldPackets::BattlePet::PetBattlePetUpdate const& update);

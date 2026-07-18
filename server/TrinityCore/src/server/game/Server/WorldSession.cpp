@@ -43,6 +43,7 @@
 #include "Metric.h"
 #include "MiscPackets.h"
 #include "ObjectMgr.h"
+#include "ObjectAccessor.h"
 #include "OutdoorPvPMgr.h"
 #include "PacketUtilities.h"
 #include "Player.h"
@@ -340,10 +341,12 @@ void WorldSession::BeginPetBattleTestState(
     int32 playerRawPower,
     int32 opponentHealth,
     int32 opponentMaxHealth,
-    int32 opponentRawPower)
+    int32 opponentRawPower,
+    ObjectGuid proxyGuid)
 {
     _petBattleTestState = {};
     _petBattleTestState.Active = true;
+    _petBattleTestState.ProxyGuid = proxyGuid;
     _petBattleTestState.PlayerHealth = playerHealth;
     _petBattleTestState.PlayerMaxHealth = playerMaxHealth;
     _petBattleTestState.PlayerRawPower = playerRawPower;
@@ -362,17 +365,37 @@ void WorldSession::BeginPetBattleTestState(
         opponentRawPower);
 }
 
-void WorldSession::ClearPetBattleTestState()
+void WorldSession::ClearPetBattleTestState(char const* reason)
 {
-    if (_petBattleTestState.Active)
+    if (_petBattleTestState.Active || !_petBattleTestState.ProxyGuid.IsEmpty())
     {
         TC_LOG_ERROR("network.opcode",
-            "Pet battle test state cleared: player={}, round={}, playerHealth={}, opponentHealth={}, finalizing={}",
+            "Pet battle test state cleared: reason={}, player={}, round={}, playerHealth={}, opponentHealth={}, finalizing={}, proxyGuid={}, playerRooted={}",
+            reason,
             GetPlayerInfo(),
             _petBattleTestState.Round,
             _petBattleTestState.PlayerHealth,
             _petBattleTestState.OpponentHealth,
-            _petBattleTestState.Finalizing);
+            _petBattleTestState.Finalizing,
+            _petBattleTestState.ProxyGuid.ToString(),
+            _petBattleTestState.PlayerRooted);
+    }
+
+    if (_player)
+    {
+        if (_petBattleTestState.PlayerRooted)
+            _player->SetControlled(false, UNIT_STATE_ROOT);
+
+        if (!_petBattleTestState.ProxyGuid.IsEmpty())
+        {
+            if (Creature* proxy = ObjectAccessor::GetCreature(
+                *_player,
+                _petBattleTestState.ProxyGuid))
+            {
+                if (proxy->GetPrivateObjectOwner() == _player->GetGUID())
+                    proxy->DespawnOrUnsummon();
+            }
+        }
     }
 
     _petBattleTestState = {};
@@ -632,6 +655,8 @@ void WorldSession::LogoutPlayer(bool save)
 
     if (_player)
     {
+        ClearPetBattleTestState("logout");
+
         if (!_player->GetLootGUID().IsEmpty())
             DoLootReleaseAll();
 

@@ -272,6 +272,587 @@ namespace
         return baseDamage + (baseDamage * powerPercent / 100);
     }
 }
+void WorldSession::HandlePetBattleRequestWild(
+    WorldPackets::BattlePet::PetBattleRequestWild& packet)
+{
+    TC_LOG_ERROR("network.opcode",
+        "Pet battle native wild request received: player={}, playerGuid={}, targetGuid={}, locationResult={}, origin=({},{},{},{}), playerPosition=({},{},{}), opponentPosition=({},{},{})",
+        _player->GetName(),
+        _player->GetGUID().ToString(),
+        packet.Battle.TargetGUID.ToString(),
+        packet.Battle.Location.LocationResult,
+        packet.Battle.Location.BattleOrigin.Pos.GetPositionX(),
+        packet.Battle.Location.BattleOrigin.Pos.GetPositionY(),
+        packet.Battle.Location.BattleOrigin.Pos.GetPositionZ(),
+        packet.Battle.Location.BattleOrigin.Pos.GetOrientation(),
+        packet.Battle.Location.PlayerPositions[0].Pos.GetPositionX(),
+        packet.Battle.Location.PlayerPositions[0].Pos.GetPositionY(),
+        packet.Battle.Location.PlayerPositions[0].Pos.GetPositionZ(),
+        packet.Battle.Location.PlayerPositions[1].Pos.GetPositionX(),
+        packet.Battle.Location.PlayerPositions[1].Pos.GetPositionY(),
+        packet.Battle.Location.PlayerPositions[1].Pos.GetPositionZ());
+
+    PetBattleTestState& pendingState = GetPetBattleTestState();
+
+    Creature* target = ObjectAccessor::GetCreature(
+        *_player,
+        packet.Battle.TargetGUID);
+
+    TempSummon* targetSummon = target ? target->ToTempSummon() : nullptr;
+
+    if (pendingState.Active ||
+        pendingState.ProxyGuid.IsEmpty() ||
+        pendingState.ProxyGuid != packet.Battle.TargetGUID ||
+        !target ||
+        target->GetEntry() != 7565 ||
+        target->GetPrivateObjectOwner() != _player->GetGUID() ||
+        !targetSummon ||
+        targetSummon->GetSummonerGUID() != _player->GetGUID())
+    {
+        TC_LOG_ERROR("network.opcode",
+            "Pet battle native wild request rejected: player={}, targetGuid={}, active={}, armedGuid={}, resolved={}, entry={}, privateOwner={}, summoner={}",
+            _player->GetGUID().ToString(),
+            packet.Battle.TargetGUID.ToString(),
+            pendingState.Active,
+            pendingState.ProxyGuid.ToString(),
+            target != nullptr,
+            target ? target->GetEntry() : 0,
+            target ? target->GetPrivateObjectOwner().ToString() : ObjectGuid::Empty.ToString(),
+            targetSummon ? targetSummon->GetSummonerGUID().ToString() : ObjectGuid::Empty.ToString());
+        return;
+    }
+
+    StartPetBattleTest(
+        target,
+        packet.Battle.Location.BattleOrigin.Pos,
+        packet.Battle.Location.PlayerPositions[0].Pos,
+        packet.Battle.Location.PlayerPositions[1].Pos,
+        packet.Battle.Location.LocationResult,
+        true,
+        target->GetGUID(),
+        "PB-EXP-001");
+
+    return;
+}
+void WorldSession::StartPetBattleTest(
+    Creature* target,
+    Position const& battleOrigin,
+    Position const& playerBattlePositionInput,
+    Position const& opponentBattlePosition,
+    int32 locationResult,
+    bool moveTarget,
+    ObjectGuid proxyGuid,
+    char const* experimentId)
+{
+    if (!target)
+    {
+        TC_LOG_ERROR("server.loading",
+            "{} opening rejected: target is null.",
+            experimentId);
+        return;
+    }
+    WorldPackets::BattlePet::PetBattleFinalizeLocation finalizeLocation;
+    finalizeLocation.Location.LocationResult = locationResult;
+    finalizeLocation.Location.BattleOrigin = battleOrigin;
+    finalizeLocation.Location.PlayerPositions[0] = playerBattlePositionInput;
+    finalizeLocation.Location.PlayerPositions[1] = opponentBattlePosition;
+    SendPacket(finalizeLocation.Write());
+
+    Position playerBattlePosition = playerBattlePositionInput;
+
+    playerBattlePosition.SetOrientation(std::atan2(
+        opponentBattlePosition.GetPositionY() -
+            playerBattlePosition.GetPositionY(),
+        opponentBattlePosition.GetPositionX() -
+            playerBattlePosition.GetPositionX()));
+
+    _player->NearTeleportTo(playerBattlePosition);
+    _player->SetControlled(true, UNIT_STATE_ROOT);
+
+    if (moveTarget)
+    {
+        target->NearTeleportTo(opponentBattlePosition);
+        target->SetFacingToPoint(playerBattlePosition);
+    }
+
+    TC_LOG_ERROR("network.opcode",
+        "{} opening placement applied: player={}, targetGuid={}, locationResult={}, moveTarget={}, playerPosition=({},{},{},{}), opponentPosition=({},{},{}), rooted=true",
+        experimentId,
+        _player->GetGUID().ToString(),
+        target->GetGUID().ToString(),
+        locationResult,
+        moveTarget,
+        playerBattlePosition.GetPositionX(),
+        playerBattlePosition.GetPositionY(),
+        playerBattlePosition.GetPositionZ(),
+        playerBattlePosition.GetOrientation(),
+        opponentBattlePosition.GetPositionX(),
+        opponentBattlePosition.GetPositionY(),
+        opponentBattlePosition.GetPositionZ());
+    std::vector<WorldPackets::BattlePet::BattlePetSlot> const& slots = GetBattlePetMgr()->GetSlots();
+    for (std::size_t index = 0; index < slots.size(); ++index)
+    {
+        WorldPackets::BattlePet::BattlePetSlot const& slot = slots[index];
+        TC_LOG_INFO("server.loading",
+            "Pet battle test player slot {}: locked={}, petGuid={}, species={}, creature={}, level={}, health={}/{}, breed={}, quality={}",
+            index,
+            slot.Locked,
+            slot.Pet.Guid.ToString(),
+            slot.Pet.Species,
+            slot.Pet.CreatureID,
+            slot.Pet.Level,
+            slot.Pet.Health,
+            slot.Pet.MaxHealth,
+            slot.Pet.Breed,
+            slot.Pet.Quality);
+    }
+
+    constexpr uint32 TestOpponentSpeciesId = 75;
+
+    BattlePetSpeciesEntry const* opponent =
+        sBattlePetSpeciesStore.LookupEntry(TestOpponentSpeciesId);
+
+    if (!opponent)
+    {
+        TC_LOG_ERROR("server.loading",
+            "Pet battle test opponent resolution failed for species {}.",
+            TestOpponentSpeciesId);
+        return;
+    }
+
+    uint32 const opponentDisplay =
+        BattlePets::BattlePetMgr::SelectPetDisplay(opponent);
+
+    TC_LOG_INFO("server.loading",
+        "Pet battle test opponent resolved: species={}, creature={}, display={}, petType={}, flags={}",
+        opponent->ID,
+        opponent->CreatureID,
+        opponentDisplay,
+        opponent->PetTypeEnum,
+        opponent->Flags);
+
+    if (slots.empty() || slots[0].Locked || slots[0].Pet.Guid.IsEmpty())
+    {
+        TC_LOG_ERROR("server.loading",
+            "Pet battle test cannot begin: slot 0 is missing, locked, or empty.");
+        return;
+    }
+
+    WorldPackets::BattlePet::BattlePet const& playerPet = slots[0].Pet;
+
+    // Stable BattlePetState.db2 state IDs used by the client protocol.
+    constexpr uint32 powerStateId = 18;
+    constexpr uint32 staminaStateId = 19;
+    constexpr uint32 speedStateId = 20;
+    constexpr uint32 critStateId = 40;
+    constexpr uint32 accuracyStateId = 41;
+
+    auto resolveAbilities = [](uint32 speciesId, uint16 level)
+        -> std::array<int32, 3>
+    {
+        std::array<int32, 3> abilities = {};
+        std::array<uint8, 3> selectedLevels =
+        {
+            std::numeric_limits<uint8>::max(),
+            std::numeric_limits<uint8>::max(),
+            std::numeric_limits<uint8>::max()
+        };
+
+        for (BattlePetSpeciesXAbilityEntry const* ability :
+            sBattlePetSpeciesXAbilityStore)
+        {
+            if (ability->BattlePetSpeciesID != static_cast<int32>(speciesId))
+                continue;
+
+            if (ability->RequiredLevel > level ||
+                ability->SlotEnum < 0 ||
+                ability->SlotEnum >= static_cast<int8>(abilities.size()))
+                continue;
+
+            std::size_t const slot =
+                static_cast<std::size_t>(ability->SlotEnum);
+
+            if (ability->RequiredLevel < selectedLevels[slot])
+            {
+                abilities[slot] = ability->BattlePetAbilityID;
+                selectedLevels[slot] = ability->RequiredLevel;
+            }
+        }
+
+        return abilities;
+    };
+
+    auto calculateCombatStates =
+        [](uint32 speciesId,
+           uint16 breedId,
+           uint8 quality,
+           uint16 level)
+        -> std::array<int32, 3>
+    {
+        std::array<float, 3> states = {};
+
+        for (BattlePetBreedStateEntry const* breedState :
+            sBattlePetBreedStateStore)
+        {
+            if (breedState->BattlePetBreedID != breedId)
+                continue;
+
+            if (breedState->BattlePetStateID < powerStateId ||
+                breedState->BattlePetStateID > speedStateId)
+                continue;
+
+            states[breedState->BattlePetStateID - powerStateId] +=
+                breedState->Value;
+        }
+
+        for (BattlePetSpeciesStateEntry const* speciesState :
+            sBattlePetSpeciesStateStore)
+        {
+            if (speciesState->BattlePetSpeciesID != speciesId)
+                continue;
+
+            if (speciesState->BattlePetStateID < powerStateId ||
+                speciesState->BattlePetStateID > speedStateId)
+                continue;
+
+            states[speciesState->BattlePetStateID - powerStateId] +=
+                speciesState->Value;
+        }
+
+        float qualityMultiplier = 1.0f;
+
+        for (BattlePetBreedQualityEntry const* qualityEntry :
+            sBattlePetBreedQualityStore)
+        {
+            if (qualityEntry->QualityEnum == quality)
+            {
+                qualityMultiplier = qualityEntry->StateMultiplier;
+                break;
+            }
+        }
+
+        std::array<int32, 3> result = {};
+
+        for (std::size_t index = 0; index < result.size(); ++index)
+        {
+            result[index] = static_cast<int32>(
+                std::round(
+                    states[index] *
+                    qualityMultiplier *
+                    std::max<uint16>(level, 1)));
+        }
+
+        return result;
+    };
+
+    std::array<int32, 3> const playerAbilities =
+        resolveAbilities(playerPet.Species, playerPet.Level);
+
+    std::array<int32, 3> const playerCombatStates =
+        calculateCombatStates(
+            playerPet.Species,
+            playerPet.Breed,
+            playerPet.Quality,
+            playerPet.Level);
+
+    BattlePets::BattlePet opponentBattlePet;
+    opponentBattlePet.PacketInfo.Species = opponent->ID;
+    opponentBattlePet.PacketInfo.CreatureID = opponent->CreatureID;
+    opponentBattlePet.PacketInfo.DisplayID = opponentDisplay;
+    opponentBattlePet.PacketInfo.Level = std::max<uint16>(playerPet.Level, 1);
+    opponentBattlePet.PacketInfo.Exp = 0;
+    opponentBattlePet.PacketInfo.Flags = 0;
+    opponentBattlePet.PacketInfo.Breed =
+        BattlePets::BattlePetMgr::RollPetBreed(opponent->ID);
+
+    if (!opponentBattlePet.PacketInfo.Breed)
+        opponentBattlePet.PacketInfo.Breed = 3;
+
+    opponentBattlePet.PacketInfo.Quality = AsUnderlyingType(
+        BattlePets::BattlePetMgr::GetDefaultPetQuality(opponent->ID));
+
+    opponentBattlePet.CalculateStats();
+    opponentBattlePet.PacketInfo.Health =
+        opponentBattlePet.PacketInfo.MaxHealth;
+
+    if (!opponentBattlePet.PacketInfo.MaxHealth ||
+        !opponentBattlePet.PacketInfo.Power ||
+        !opponentBattlePet.PacketInfo.Speed)
+    {
+        TC_LOG_ERROR("server.loading",
+            "Pet battle test opponent stat calculation failed: species={}, breed={}, quality={}, level={}, health={}, power={}, speed={}",
+            opponentBattlePet.PacketInfo.Species,
+            opponentBattlePet.PacketInfo.Breed,
+            opponentBattlePet.PacketInfo.Quality,
+            opponentBattlePet.PacketInfo.Level,
+            opponentBattlePet.PacketInfo.MaxHealth,
+            opponentBattlePet.PacketInfo.Power,
+            opponentBattlePet.PacketInfo.Speed);
+        return;
+    }
+
+    std::array<int32, 3> const opponentAbilities =
+        resolveAbilities(
+            opponentBattlePet.PacketInfo.Species,
+            opponentBattlePet.PacketInfo.Level);
+
+    std::array<int32, 3> const opponentCombatStates =
+        calculateCombatStates(
+            opponentBattlePet.PacketInfo.Species,
+            opponentBattlePet.PacketInfo.Breed,
+            opponentBattlePet.PacketInfo.Quality,
+            opponentBattlePet.PacketInfo.Level);
+
+    WorldPackets::BattlePet::PetBattleInitialUpdate initialUpdate;
+
+    initialUpdate.MsgData.InitialWildPetGUID = target->GetGUID();
+    initialUpdate.MsgData.NpcCreatureID = target->GetEntry();
+    initialUpdate.MsgData.NpcDisplayID = target->GetDisplayId();
+    initialUpdate.MsgData.CurRound = 0;
+    initialUpdate.MsgData.WaitingForFrontPetsMaxSecs = 30;
+    initialUpdate.MsgData.PvpMaxRoundTime = 0;
+    initialUpdate.MsgData.ForfeitPenalty = 0;
+    initialUpdate.MsgData.CurPetBattleState = 1;
+    initialUpdate.MsgData.IsPVP = false;
+    initialUpdate.MsgData.CanAwardXP = false;
+
+    WorldPackets::BattlePet::PetBattlePlayerUpdate& playerUpdate =
+        initialUpdate.MsgData.Players[0];
+
+    playerUpdate.CharacterID = _player->GetGUID();
+    playerUpdate.TrapAbilityID = 0;
+    playerUpdate.TrapStatus = 0;
+    playerUpdate.RoundTimeSecs = 0;
+    playerUpdate.FrontPet = 0;
+    playerUpdate.InputFlags = 0x00;
+
+    WorldPackets::BattlePet::PetBattlePetUpdate playerPetUpdate;
+    playerPetUpdate.Pet = playerPet;
+    playerPetUpdate.NpcTeamMemberID = 0;
+    playerPetUpdate.StatusFlags = 0;
+    playerPetUpdate.Slot = 0;
+
+    for (uint8 index = 0; index < playerAbilities.size(); ++index)
+    {
+        if (!playerAbilities[index])
+            continue;
+
+        WorldPackets::BattlePet::PetBattleAbility ability;
+        ability.AbilityID = playerAbilities[index];
+        ability.CooldownRemaining = 0;
+        ability.LockdownRemaining = 0;
+        ability.AbilityIndex = index;
+        ability.Pboid = 0;
+        playerPetUpdate.Abilities.push_back(ability);
+    }
+
+    playerPetUpdate.States[powerStateId] =
+        playerCombatStates[0];
+    playerPetUpdate.States[staminaStateId] =
+        playerCombatStates[1];
+    playerPetUpdate.States[speedStateId] =
+        playerCombatStates[2];
+    playerPetUpdate.States[critStateId] = 5;
+    playerPetUpdate.States[accuracyStateId] = 100;
+
+    playerUpdate.Pets.push_back(playerPetUpdate);
+
+    WorldPackets::BattlePet::PetBattlePlayerUpdate& opponentUpdate =
+        initialUpdate.MsgData.Players[1];
+
+    opponentUpdate.CharacterID = ObjectGuid::Empty;
+    opponentUpdate.TrapAbilityID = 0;
+    opponentUpdate.TrapStatus = 0;
+    opponentUpdate.RoundTimeSecs = 0;
+    opponentUpdate.FrontPet = 0;
+    opponentUpdate.InputFlags = 0x07;
+
+    WorldPackets::BattlePet::PetBattlePetUpdate opponentPetUpdate;
+    opponentPetUpdate.Pet = opponentBattlePet.PacketInfo;
+    opponentPetUpdate.Pet.Guid = ObjectGuid::Empty;
+    opponentPetUpdate.NpcTeamMemberID = 0;
+    opponentPetUpdate.StatusFlags = 0;
+    opponentPetUpdate.Slot = 0;
+
+    for (uint8 index = 0; index < opponentAbilities.size(); ++index)
+    {
+        if (!opponentAbilities[index])
+            continue;
+
+        WorldPackets::BattlePet::PetBattleAbility ability;
+        ability.AbilityID = opponentAbilities[index];
+        ability.CooldownRemaining = 0;
+        ability.LockdownRemaining = 0;
+        ability.AbilityIndex = index;
+        ability.Pboid = 3;
+        opponentPetUpdate.Abilities.push_back(ability);
+    }
+
+    opponentPetUpdate.States[powerStateId] =
+        opponentCombatStates[0];
+    opponentPetUpdate.States[staminaStateId] =
+        opponentCombatStates[1];
+    opponentPetUpdate.States[speedStateId] =
+        opponentCombatStates[2];
+    opponentPetUpdate.States[critStateId] = 5;
+    opponentPetUpdate.States[accuracyStateId] = 100;
+
+    opponentUpdate.Pets.push_back(opponentPetUpdate);
+
+    WorldPackets::BattlePet::PetBattleRound firstRound(
+        SMSG_PET_BATTLE_FIRST_ROUND);
+
+    firstRound.MsgData.CurRound = 0;
+    firstRound.MsgData.NextPetBattleState = 2;
+    firstRound.MsgData.NextInputFlags[0] = 0x03;
+    firstRound.MsgData.NextInputFlags[1] = 0x07;
+    firstRound.MsgData.NextTrapStatus[0] = 0;
+    firstRound.MsgData.NextTrapStatus[1] = 0;
+    firstRound.MsgData.RoundTimeSecs[0] = 30;
+    firstRound.MsgData.RoundTimeSecs[1] = 0;
+
+    // Do not synthesize first-round effects without a known packet
+    // contract. The previous guessed effects caused the client to replace
+    // valid initial health with zero.
+    TC_LOG_INFO("server.loading",
+        "Pet battle test first round sent without synthesized effects: count={}",
+        firstRound.MsgData.Effects.size());
+
+    TC_LOG_INFO("server.loading",
+        "Pet battle test opening packets: playerSpecies={}, opponentSpecies={}, playerAbilities=[{},{},{}], opponentAbilities=[{},{},{}]",
+        playerPet.Species,
+        opponentBattlePet.PacketInfo.Species,
+        playerAbilities[0],
+        playerAbilities[1],
+        playerAbilities[2],
+        opponentAbilities[0],
+        opponentAbilities[1],
+        opponentAbilities[2]);
+
+    TC_LOG_INFO("server.loading",
+        "Pet battle test core states: powerId={}, staminaId={}, speedId={}, critId={}, accuracyId={}, rawPower={}, rawStamina={}, rawSpeed={}, displayPower={}, displayHealth={}, displaySpeed={}, crit=5, accuracy=100",
+        powerStateId,
+        staminaStateId,
+        speedStateId,
+        critStateId,
+        accuracyStateId,
+        playerCombatStates[0],
+        playerCombatStates[1],
+        playerCombatStates[2],
+        playerPet.Power,
+        playerPet.MaxHealth,
+        playerPet.Speed);
+
+
+    firstRound.MsgData.NextInputFlags[0] = 0x00;
+
+    uint32 ability110TurnCount = 0;
+    uint32 ability110EffectCount = 0;
+
+    for (BattlePetAbilityTurnEntry const* turnEntry : sBattlePetAbilityTurnStore)
+    {
+        if (!turnEntry || turnEntry->BattlePetAbilityID != 110)
+            continue;
+
+        ++ability110TurnCount;
+
+        TC_LOG_ERROR("network.opcode",
+            "Pet battle test ability 110 DB2 turn: id={}, orderIndex={}, turnType={}, eventType={}, visualId={}",
+            turnEntry->ID,
+            turnEntry->OrderIndex,
+            turnEntry->TurnTypeEnum,
+            turnEntry->EventTypeEnum,
+            turnEntry->BattlePetVisualID);
+
+        for (BattlePetAbilityEffectEntry const* effectEntry : sBattlePetAbilityEffectStore)
+        {
+            if (!effectEntry ||
+                effectEntry->BattlePetAbilityTurnID != turnEntry->ID)
+                continue;
+
+            ++ability110EffectCount;
+
+            TC_LOG_ERROR("network.opcode",
+                "Pet battle test ability 110 DB2 effect: id={}, turnId={}, orderIndex={}, propertyId={}, auraAbilityId={}, visualId={}, params=[{},{},{},{},{},{}]",
+                effectEntry->ID,
+                effectEntry->BattlePetAbilityTurnID,
+                effectEntry->OrderIndex,
+                effectEntry->BattlePetEffectPropertiesID,
+                effectEntry->AuraBattlePetAbilityID,
+                effectEntry->BattlePetVisualID,
+                effectEntry->Param[0],
+                effectEntry->Param[1],
+                effectEntry->Param[2],
+                effectEntry->Param[3],
+                effectEntry->Param[4],
+                effectEntry->Param[5]);
+        }
+    }
+
+    TC_LOG_ERROR("network.opcode",
+        "Pet battle test ability 110 DB2 summary: turns={}, effects={}",
+        ability110TurnCount,
+        ability110EffectCount);
+
+    BeginPetBattleTestState(
+        playerPet.Health,
+        playerPet.MaxHealth,
+        playerCombatStates[0],
+        opponentBattlePet.PacketInfo.Health,
+        opponentBattlePet.PacketInfo.MaxHealth,
+        opponentCombatStates[0],
+        proxyGuid);
+
+    GetPetBattleTestState().PlayerRooted = true;
+
+    BeginPetBattleOpcodeTrace(60);
+
+    SendPacket(initialUpdate.Write());
+    SendPacket(firstRound.Write());
+
+
+    Player* battlePlayer = _player;
+    battlePlayer->m_Events.AddEventAtOffset(
+        [battlePlayer]()
+        {
+            if (!battlePlayer->IsInWorld() ||
+                !battlePlayer->GetSession())
+                return;
+
+            WorldSession* battleSession = battlePlayer->GetSession();
+            WorldSession::PetBattleTestState& battleState =
+                battleSession->GetPetBattleTestState();
+
+            if (!battleState.Active || battleState.Finalizing)
+                return;
+
+            battleState.ReadyForInput = true;
+
+            WorldPackets::BattlePet::PetBattleRound replacementsMade(
+                SMSG_PET_BATTLE_REPLACEMENTS_MADE);
+
+            replacementsMade.MsgData.CurRound = battleState.Round;
+            replacementsMade.MsgData.NextPetBattleState = 2;
+            replacementsMade.MsgData.NextInputFlags[0] = 0x00;
+            replacementsMade.MsgData.NextInputFlags[1] = 0x07;
+            replacementsMade.MsgData.NextTrapStatus[0] = 0;
+            replacementsMade.MsgData.NextTrapStatus[1] = 0;
+            replacementsMade.MsgData.RoundTimeSecs[0] = 30;
+            replacementsMade.MsgData.RoundTimeSecs[1] = 0;
+
+            battlePlayer->GetSession()->SendPacket(
+                replacementsMade.Write());
+
+            TC_LOG_INFO("server.loading",
+                "Pet battle test normal replacements-made sent: player={}, delayMs=1800, round={}, readyForInput=true, nextState=2, playerRoundTimeSecs=30",
+                battlePlayer->GetGUID().ToString(),
+                battleState.Round);
+        },
+        std::chrono::milliseconds(1800));
+
+    TC_LOG_INFO("server.loading",
+        "Pet battle test normal first round sent and normal replacements-made scheduled: player={}, delayMs=1800, nextState=2, playerRoundTimeSecs=30, initialFlags=0x00, roundFlags=0x00",
+        _player->GetGUID().ToString());}
 void WorldSession::HandlePetBattleInput(WorldPackets::BattlePet::PetBattleInput& packet)
 {
     TC_LOG_ERROR("network.opcode",
@@ -649,17 +1230,115 @@ void WorldSession::HandlePetBattleFinalNotify(WorldPackets::BattlePet::PetBattle
         state.Round);
 
     SendPacket(WorldPackets::BattlePet::PetBattleFinished().Write());
-    ClearPetBattleTestState();
+    ClearPetBattleTestState("final_notify");
 }
 
 void WorldSession::HandlePetBattleQuitNotify(WorldPackets::BattlePet::PetBattleQuitNotify& /*packet*/)
 {
-    TC_LOG_INFO("network",
-        "Pet battle quit notify: player={}, guid={}",
-        _player->GetName(),
-        _player->GetGUID().ToString());
+    PetBattleTestState& state = GetPetBattleTestState();
 
-    WorldPackets::BattlePet::PetBattleFinished finished;
-    SendPacket(finished.Write());
-    ClearPetBattleTestState();
+    TC_LOG_INFO("network",
+        "Pet battle quit notify: player={}, guid={}, active={}, readyForInput={}, finalizing={}, round={}, playerHealth={}, opponentHealth={}",
+        _player->GetName(),
+        _player->GetGUID().ToString(),
+        state.Active,
+        state.ReadyForInput,
+        state.Finalizing,
+        state.Round,
+        state.PlayerHealth,
+        state.OpponentHealth);
+
+    if (!state.Active)
+    {
+        TC_LOG_ERROR("network.opcode",
+            "Pet battle quit ignored without active state: player={}",
+            _player->GetGUID().ToString());
+        return;
+    }
+
+    if (state.Finalizing)
+    {
+        TC_LOG_ERROR("network.opcode",
+            "Pet battle duplicate quit ignored while finalizing: player={}, round={}",
+            _player->GetGUID().ToString(),
+            state.Round);
+        return;
+    }
+
+    state.ReadyForInput = false;
+    state.Finalizing = true;
+
+    ObjectGuid const playerGuid = _player->GetGUID();
+    uint32 const delayedPlayerHealth = uint32(state.PlayerHealth);
+    uint32 const delayedPlayerMaxHealth = uint32(state.PlayerMaxHealth);
+    uint32 const delayedOpponentHealth = uint32(state.OpponentHealth);
+    uint32 const delayedOpponentMaxHealth = uint32(state.OpponentMaxHealth);
+    uint32 const delayedRound = state.Round;
+
+    _player->m_Events.AddEventAtOffset(
+        [playerGuid,
+         delayedPlayerHealth,
+         delayedPlayerMaxHealth,
+         delayedOpponentHealth,
+         delayedOpponentMaxHealth,
+         delayedRound]()
+        {
+            Player* player = ObjectAccessor::FindPlayer(playerGuid);
+            if (!player || !player->IsInWorld() || !player->GetSession())
+                return;
+
+            WorldSession* session = player->GetSession();
+            WorldSession::PetBattleTestState const& currentState =
+                session->GetPetBattleTestState();
+
+            if (!currentState.Active || !currentState.Finalizing)
+                return;
+
+            WorldPackets::BattlePet::PetBattleFinalRound abandonedFinalRound;
+            abandonedFinalRound.MsgData.Abandoned = true;
+            abandonedFinalRound.MsgData.PvpBattle = false;
+            abandonedFinalRound.MsgData.Winner[0] = false;
+            abandonedFinalRound.MsgData.Winner[1] = true;
+            abandonedFinalRound.MsgData.NpcCreatureID[0] = 0;
+            abandonedFinalRound.MsgData.NpcCreatureID[1] = 63596;
+
+            WorldPackets::BattlePet::PetBattleFinalPet delayedPlayerPet;
+            delayedPlayerPet.Level = 1;
+            delayedPlayerPet.Xp = 0;
+            delayedPlayerPet.Health = delayedPlayerHealth;
+            delayedPlayerPet.MaxHealth = delayedPlayerMaxHealth;
+            delayedPlayerPet.InitialLevel = 1;
+            delayedPlayerPet.Pboid = 0;
+            delayedPlayerPet.SeenAction = true;
+            abandonedFinalRound.MsgData.Pets.push_back(delayedPlayerPet);
+
+            WorldPackets::BattlePet::PetBattleFinalPet delayedOpponentPet;
+            delayedOpponentPet.Level = 1;
+            delayedOpponentPet.Xp = 0;
+            delayedOpponentPet.Health = delayedOpponentHealth;
+            delayedOpponentPet.MaxHealth = delayedOpponentMaxHealth;
+            delayedOpponentPet.InitialLevel = 1;
+            delayedOpponentPet.Pboid = 3;
+            delayedOpponentPet.SeenAction = true;
+            abandonedFinalRound.MsgData.Pets.push_back(delayedOpponentPet);
+
+            session->SendPacket(abandonedFinalRound.Write());
+
+            TC_LOG_INFO("server.loading",
+                "Pet battle test abandoned final round sent: player={}, delayMs=1800, round={}, playerHealth={}/{}, opponentHealth={}/{}",
+                playerGuid.ToString(),
+                delayedRound,
+                delayedPlayerHealth,
+                delayedPlayerMaxHealth,
+                delayedOpponentHealth,
+                delayedOpponentMaxHealth);
+        },
+        std::chrono::milliseconds(1800));
+
+    TC_LOG_INFO("server.loading",
+        "Pet battle test forfeit queued: player={}, delayMs=1800, round={}, playerHealth={}, opponentHealth={}, finalizing=true",
+        _player->GetGUID().ToString(),
+        state.Round,
+        state.PlayerHealth,
+        state.OpponentHealth);
 }

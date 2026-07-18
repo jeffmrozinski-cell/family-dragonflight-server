@@ -12,25 +12,36 @@ tickets: []
 
 This workflow preserves verified Dragonflight 10.2.7 pet-battle protocol findings, disproven assumptions, and current experiments.
 
-## Current Test Path
+## Current Test Harness
 
-The current test begins through Audrey Burnhep:
+Audrey Burnhep is the interactive pet-battle experiment harness:
 
 ```text
 Creature entry: 63596
-Gossip action: GOSSIP_ACTION_INFO_DEF + 100
+Gossip sender: GOSSIP_SENDER_MAIN
+```
+
+Current options:
+
+```text
+PB-EXP-001 / action +100: Spawn native wild-pet test snake
+PB-EXP-002 / action +104: Start direct battle through Audrey
+Control / action +101: Reset pet-battle test state
+Control / action +102: Log current pet-battle test state
+Control / action +103: Enable 60-second raw pet-battle packet trace
 ```
 
 The player must have an unlocked battle-pet slot 0 containing a valid pet.
 
-The current test opponent is:
+The current native-request fixture uses:
 
 ```text
-Species: 75
-Creature: 7565
-Display: 1206
+Opponent species: 75
+World creature:   7565
+Display:          1206
 ```
 
+The harness should preserve successful experiment paths instead of replacing them. New entry methods should be added as separate options so they can be compared in the same build and client session.
 ## Build and Deployment
 
 Build from:
@@ -686,13 +697,14 @@ Client finalization messages do not override live server state:
 
 - `MoveType 4` is accepted as a final acknowledgement only when `Finalizing` is true.
 - A premature `MoveType 4` resynchronizes the current live round instead of ending it.
+- A quit/forfeit enters the same guarded finalization rail as victory, but sends an abandoned final round after the current animation window.
 - `CMSG_PET_BATTLE_FINAL_NOTIFY` sends `SMSG_PET_BATTLE_FINISHED` only when the server is already finalizing.
-- A normal quit/forfeit sends the finished packet and clears battle state without entering the victory path.
 
 Verified outcomes:
 
 - Five-round lethal battle: clean victory animation, victory music, final notify, and state cleanup.
-- Manual forfeit after round 3: expected forfeit behavior and state cleanup at player/opponent health 55.
+- Delayed forfeit: the current round is allowed to finish, then the server sends an abandoned final round, accepts `MoveType 4`, accepts final notify, and clears state.
+- Four consecutive direct-entry battles each completed one attack and forfeited cleanly without relogging, premature finalization, or stuck UI.
 - Early input spam: no round desynchronization and no stuck battle.
 ## Verified DB2 Direct-Damage Ability Execution
 
@@ -779,38 +791,198 @@ Runtime verification confirmed:
 - existing battle input and teardown behavior remained intact
 
 This establishes the protocol contract. The current fixed geometry is a proof layer, not the final placement system. A production battlefield resolver still needs terrain height, collision, slope, line-of-sight, and alternate-angle validation.
-## Current Experiment
+## Confirmed Facts From Entry-Flow Experiments
 
-When the handler receives the verified first cast (`MoveType=1`, `AbilityID=110`, `Round=0`), send an empty `SMSG_PET_BATTLE_ROUND_RESULT` for round 1 with `NextPetBattleState=2`.
+### F-001 â€” Audrey can start a server-synthesized battle directly
 
-Do not synthesize damage, health changes, cooldowns, or effects yet.
+The earlier Audrey fixture opened the battle without first receiving `CMSG_PET_BATTLE_REQUEST_WILD`.
 
-The experiment only tests whether the client:
+**Implication:** a native world proxy is not proven to be mandatory for all battle entry. The direct path remains a valid comparison baseline and should be restored as a separate harness option rather than replaced by the native-request path.
 
-1. Accepts the round-result packet.
-2. Completes the selected action visually.
-3. Re-enables input for the next round.
-4. Sends a subsequent cast with `Round=1`.
+### F-002 â€” Right-clicking a wild battle-pet creature sends native location data
+
+Right-clicking the private creature sends `CMSG_PET_BATTLE_REQUEST_WILD` containing:
+
+- the target creature GUID
+- `LocationResult`
+- battle origin
+- player battlefield position
+- opponent battlefield position
+
+The server can echo this geometry through `SMSG_PET_BATTLE_FINALIZE_LOCATION` and apply it before opening packets.
+
+### F-003 â€” The native proxy and battle opponent are separate client-visible objects
+
+Manual observation repeated across multiple battles established:
+
+1. Audrey spawns the world snake.
+2. Right-clicking that snake starts the battle.
+3. A second snake appears as the active battle opponent.
+4. The originally spawned world snake remains separately visible.
+
+The extra snake is not the player's separately summoned battle-pet companion.
+
+### F-004 â€” Removing the native proxy after battle start is unsafe
+
+Two experiments were rejected:
+
+- server-side `DespawnOrUnsummon()` after battle initialization
+- client-only `DestroyForPlayer()` while retaining the server object
+
+Both produced premature `MoveType=4` and/or `CMSG_PET_BATTLE_FINAL_NOTIFY` messages during a live nonlethal round. The client can enter a broken state requiring logout.
+
+**Implication:** the native-request experiment must keep its referenced proxy alive and visible until normal cleanup.
+
+### F-005 â€” Repeated battles are a separate acceptance criterion
+
+A first battle can behave normally while a second battle in the same login enters an early finalization state. Every entry experiment therefore requires:
+
+1. one fresh-login battle
+2. one clean quit or victory
+3. a second battle without relogging
+
+## Open Questions
+
+### Q-001 â€” What exact behavior did native-request entry add beyond Audrey-direct entry?
+
+Known additions include client-generated geometry and a normal wild-request handshake. It is not yet known which of those additions are required for stability versus placement only.
+
+### Q-002 â€” Can Audrey-direct entry reuse explicit battlefield geometry?
+
+The workflow already verified a server-generated test arena and `SMSG_PET_BATTLE_FINALIZE_LOCATION`. The next direct-entry experiment should combine that geometry with Audrey's one-click synthetic opening.
+
+### Q-003 - Why can repeated forfeits enter the final-acknowledgement path?
+
+Repeated direct-entry testing established that the visible Forfeit action can produce the normal quit request followed by the final acknowledgement handshake.
+
+The instant server teardown previously sent `SMSG_PET_BATTLE_FINISHED` and cleared state immediately on quit. Retail behavior instead allows the current round animation to finish before abandonment completes.
+
+Verified sequence:
+
+```text
+1. Receive CMSG_PET_BATTLE_QUIT_NOTIFY.
+2. Set ReadyForInput = false and Finalizing = true.
+3. Wait 1800 ms for the current round animation.
+4. Send SMSG_PET_BATTLE_FINAL_ROUND with Abandoned = true.
+5. Accept MoveType = 4.
+6. Accept CMSG_PET_BATTLE_FINAL_NOTIFY.
+7. Send SMSG_PET_BATTLE_FINISHED and clear state.
+```
+
+This sequence is repeatably verified. Four consecutive direct-entry battles each completed one attack and forfeited without relogging or entering a stuck state.
+### Q-004 â€” Which alternate wild-pet fixtures are valid in this client build?
+
+A second visually distinct valid wild creature/species pair should be identified from loaded DB2 data. This will make world-proxy versus battle-renderer comparisons unambiguous.
+
+## Disproven Entry-Flow Conclusions
+
+### D-001 â€” The extra world snake is the player's summoned companion
+
+Companion dismissal/restoration code did not run and did not affect the visible objects. Repeated observation identified the original Audrey-spawned proxy as the extra snake.
+
+### D-002 â€” The proxy can be hidden cosmetically after initialization
+
+Client-only object destruction did not remove the observed extra snake reliably and caused premature finalization on a subsequent battle.
+
+### D-003 â€” The proxy can be consumed immediately after initialization
+
+Server-side despawn caused unstable subsequent battle behavior. Keep the proxy until normal state cleanup.
+
+### D-004 â€” Native-request entry proves Audrey cannot start a battle directly
+
+Audrey-direct entry was already demonstrated. Native-request entry proves that the client can provide useful native geometry; it does not disprove server-directed entry.
+
+### D-005 - Repeated battle entry was the cause of premature finalization
+
+The failed state was reproduced after both native and direct entry, but disappeared once quit handling stopped sending `SMSG_PET_BATTLE_FINISHED` immediately. The root cause was incomplete forfeit teardown, not repeat battle entry or proxy visibility.
+## Verified Direct Entry and Forfeit Repeatability
+
+`PB-EXP-002` was manually validated as a proxy-free direct entry path.
+
+Confirmed behavior:
+
+- Audrey opens the shared stateful battle directly.
+- The client accepts server-generated battlefield geometry.
+- One attack applies the expected 30 reciprocal damage.
+- Direct entry works repeatedly in the same login.
+- Forfeit waits 1800 ms, sends `SMSG_PET_BATTLE_FINAL_ROUND` with `Abandoned = true`, receives `MoveType = 4`, receives final notify, sends finished, and clears state.
+- Four consecutive attack-and-forfeit battles completed without relogging or a stuck UI.
+
+One cosmetic message about a trapped pet being lost was observed once and remains unconfirmed. No journal or capture state was mutated by the server.
+## Experiment Protocol
+
+Before changing behavior, record:
+
+- **Known:** facts already supported by logs or repeatable observation.
+- **Unknown:** one precise question.
+- **Prediction:** the exact visible or logged difference expected if the hypothesis is correct.
+
+Run each experiment with this fixed sequence:
+
+1. Fresh login.
+2. Use Audrey's reset option.
+3. Enable the 60-second trace when packet ordering matters.
+4. Select exactly one experiment option.
+5. Record world objects before interaction.
+6. Enter the battle.
+7. Wait for input readiness.
+8. Perform the minimum action required by the experiment.
+9. Quit or complete normally.
+10. Repeat once without relogging when repeatability is relevant.
+11. Run `get-logs`.
+12. Update this workflow with the result before beginning another behavior experiment.
+
+## Next Experiments
+
+### EXP-ENTRY-002 â€” Restore Audrey-direct entry as a separate option
+
+**Status:** Verified. Direct Audrey entry opens the shared stateful battle without a world proxy and remains repeatable across consecutive battles.
+
+**Question:** Can the earlier one-click Audrey path use the already verified explicit battlefield geometry and current stateful battle engine?
+
+**Prediction:** Audrey opens the battle directly with correct placement, no world proxy, normal round input, clean teardown, and a successful second battle.
+
+Implementation notes:
+
+- `PB-EXP-001` and `PB-EXP-002` call the same `WorldSession::StartPetBattleTest` opener.
+- Native entry preserves client-provided geometry, proxy validation, and target placement.
+- Direct entry generates geometry from the player's position and facing.
+- Direct entry uses Audrey as the initial world GUID/creature source, matching the earlier proven direct fixture.
+- Direct entry does not spawn or move a proxy creature.
+- Both paths root and position the player and use identical opening packets and state initialization.
+
+Do not remove `PB-EXP-001`. The direct and native paths must coexist in the harness for same-build comparison.
+
+### EXP-FIXTURE-001 â€” Identify a visually distinct valid wild pet
+
+Use loaded `BattlePetSpecies` data to select a species whose creature template exists and can carry `UNIT_NPC_FLAG_WILD_BATTLE_PET`.
+
+### EXP-REPEAT-001 - Isolate second-battle premature finalization
+
+**Status:** Resolved.
+
+Repeated direct-entry battles proved that battle entry itself was stable. The stuck state occurred when forfeit teardown bypassed the abandoned final-round handshake. Delayed abandoned finalization resolved the failure.
 ## Current Limitations
 
-- Attack remains disabled in the latest documented test
-- No confirmed input from an enabled attack
-- Only one level-1 ability currently resolves
-- Alternate ability selections are not implemented
-- First-round effect semantics remain unverified
-- Persistent encounter ownership and state are not modeled
-- Opponent actions and round resolution are not implemented
+- Native-request entry requires a visible world proxy and an additional right-click.
+- The native proxy remains visible beside the client-rendered battle opponent.
+- Forfeit currently uses a fixed 1800 ms animation window; production timing may eventually need to derive from round/effect timing.
+- Only the first supported direct-damage DB2 ability shape is implemented.
+- Alternate ability selections and broader effect execution remain unimplemented.
+- Production battlefield placement still needs terrain, collision, slope, line-of-sight, and alternate-angle validation.
 
 ## Checkpoint Rule
 
-When a significant pet-battle fact is verified:
+When a significant pet-battle experiment completes:
 
 1. Update this workflow.
-2. Record the evidence and exact observed behavior.
-3. Move failed assumptions into the disproven section.
-4. Keep unresolved interpretations in the current experiment section.
-5. Build successfully.
-6. Stage only the exact related files.
-7. Create a focused Git commit.
+2. Record the prediction, evidence, and exact observed behavior.
+3. Promote only repeatable conclusions to Confirmed Facts.
+4. Move failed assumptions into Disproven Entry-Flow Conclusions.
+5. Keep unresolved interpretations in Open Questions.
+6. Preserve working experiment options in Audrey's harness.
+7. Build successfully.
+8. Stage only the exact related files.
+9. Create a focused Git commit when the implementation is worth retaining.
 
 Do not commit a speculative interpretation as a verified protocol fact.

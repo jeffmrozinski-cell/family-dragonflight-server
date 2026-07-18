@@ -621,6 +621,22 @@ Verified sequence:
 The native `Unit::m_Events.AddEventAtOffset` API is valid for scheduling the delayed final-round packet. Packet objects themselves are noncopyable, so delayed callbacks must capture plain values and construct the packet inside the callback.
 
 The lethal round sent no opponent damage effect and left player health at 85. Any apparent opponent attack after death was visual only.
+## Verified Death-State Visual Isolation
+
+The lethal death-state event must not reuse the damaging ability effect ID.
+
+Using ability effect `277` on both the health-zero event and the separate death-state event caused the already-dead opponent to play an extra attack animation. The opponent dealt no damage, but the client associated the second event with the attack visual.
+
+Verified fix:
+
+```text
+Health-zero effect AbilityEffectID: 277
+Death-state effect AbilityEffectID: 0
+Death-state TurnInstanceID: 0
+Death state: ID 1, value 1
+```
+
+This preserves the lethal hit, correct death animation, `PetXDied`, delayed finalization, final-notify handshake, and clean battle exit without the dead opponent lunging.
 ## Current Experiment
 
 When the handler receives the verified first cast (`MoveType=1`, `AbilityID=110`, `Round=0`), send an empty `SMSG_PET_BATTLE_ROUND_RESULT` for round 1 with `NextPetBattleState=2`.

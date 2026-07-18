@@ -498,6 +498,43 @@ The donor implementation confirms:
 - The client round is validated against the server turn.
 - A completed turn is followed by `SMSG_PET_BATTLE_ROUND_RESULT`.
 
+## Verified First Damage Round
+
+The first structurally valid Dragonflight pet-battle damage round is confirmed.
+
+Runtime metadata for ability 110:
+
+```text
+BattlePetAbilityTurn ID: 254
+Turn order: 1
+Turn visual ID: 109
+BattlePetAbilityEffect ID: 277
+Effect property ID: 24
+Parameters: [20, 100, 0, 0, 0, 0]
+```
+
+Effect property 24 is ordinary damage targeting the active opponent.
+
+The round-result target must use target type 3 and include the target pet's new health as an `int32`. Omitting this four-byte payload desynchronizes the client and previously caused displayed health to collapse to zero.
+
+Verified first-round result:
+
+```text
+Caster PBOID: 0
+Target PBOID: 3
+AbilityEffectID: 277
+Target type: 3
+New opponent health: 125
+```
+
+The client:
+
+1. Played the attack.
+2. Updated opponent health correctly.
+3. Advanced from client round 0 to client round 1.
+4. Sent another valid `CMSG_PET_BATTLE_INPUT` with ability 110 and round 1.
+
+The apparent inability to continue was server-side: the temporary handler explicitly rejected every round except round 0.
 ## Current Experiment
 
 When the handler receives the verified first cast (`MoveType=1`, `AbilityID=110`, `Round=0`), send an empty `SMSG_PET_BATTLE_ROUND_RESULT` for round 1 with `NextPetBattleState=2`.

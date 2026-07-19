@@ -1069,3 +1069,100 @@ The baseline fixture now sends accuracy modifier `0` for both sides while leavin
 - Damage variance
 - Critical-hit rolls
 - Correct critical-hit effect flags and client presentation
+## PB-EXP-009 through PB-EXP-011: Accuracy and Miss Resolution
+
+### Grounded Dragonflight miss contract
+
+The Dragonflight 10.2.7 client correctly interprets pet-battle effect flag `0x0002` as a miss.
+
+Confirmed behavior:
+
+- The client visibly reports `Miss`.
+- The effect target still carries the current health value.
+- Health remains unchanged.
+- The round stays synchronized.
+- Later actions continue normally.
+- Finalization and exact player-position restoration remain healthy.
+
+### PB-EXP-009: forced direct miss regression
+
+Audrey action `+106` starts a direct battle with a one-shot forced player miss.
+
+The first executed player action:
+
+- Uses effect flag `0x0002`.
+- Deals zero direct damage.
+- Preserves opponent health.
+- Consumes the one-shot regression flag.
+- Suppresses dependent secondary effects.
+
+A forced Poison Fang miss therefore does not create its poison aura.
+
+This harness remains useful even when the natural ability accuracy is 100%.
+
+### PB-EXP-010: direct attack accuracy
+
+Direct attacks resolve independently for the player and opponent.
+
+The current formula is:
+
+`clamp(DB2 direct accuracy + caster accuracy modifier, 0, 100)`
+
+Resolution:
+
+- Roll `urand(1, 100)`.
+- The action misses when the roll exceeds the clamped hit chance.
+- Misses use effect flag `0x0002`.
+- Misses deal zero damage.
+- Missed attacks do not apply dependent effects such as Poison Fang's poison.
+- Lethal-hit behavior and speed-ordered action suppression remain unchanged.
+
+Confirmed baseline fixture:
+
+- Bite base accuracy: `100`.
+- Poison Fang direct base accuracy: `100`.
+- Player accuracy modifier: `0`.
+- Opponent accuracy modifier: `0`.
+- Normal attacks therefore always hit.
+- The forced-miss harness overrides the natural result for exactly one player action.
+
+### PB-EXP-011: periodic poison accuracy
+
+Audrey action `+107` starts a battle with a one-shot forced miss on the first poison tick.
+
+Poison Fang's direct strike resolves normally and applies the server-side aura. Each periodic tick then resolves independently using:
+
+`clamp(stored periodic DB2 accuracy + player accuracy modifier, 0, 100)`
+
+Confirmed periodic behavior:
+
+- A missed tick uses effect flag `0x0002`.
+- A missed tick deals zero damage and preserves health.
+- A missed tick still consumes one aura round.
+- `CurrentRound` increments on every attempted tick.
+- `RoundsRemaining` decrements on every attempted tick.
+- Later ticks return to normal after the forced regression miss is consumed.
+- Normal poison ticks deal the grounded damage value of `7`.
+
+### Verified regression sequence
+
+A confirmed forced periodic-miss run produced:
+
+1. Poison Fang direct hit for `15`.
+2. First poison tick: forced miss, `0` damage.
+3. Aura advanced to current round `1` with `4` rounds remaining.
+4. Second poison tick: normal hit for `7`.
+5. Later ticks continued normally.
+6. Battle input and finalization remained synchronized.
+
+### Deferred follow-up
+
+The following remain separate protocol and combat-formula work:
+
+- Critical-hit flag validation
+- Critical-hit chance resolution
+- Critical damage multiplier
+- Direct damage variance
+- Periodic damage variance
+- Dodge modifiers and level-difference accuracy penalties
+- Family strong/weak damage flags and modifiers

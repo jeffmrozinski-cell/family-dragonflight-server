@@ -1184,8 +1184,17 @@ void WorldSession::HandlePetBattleInput(WorldPackets::BattlePet::PetBattleInput&
     int32 const opponentHealthBefore = state.OpponentHealth;
 
     int32 poisonTickDamage = 0;
+    int32 poisonHitChance = 0;
+    uint32 poisonHitRoll = 0;
+    bool poisonMissed = false;
     int32 playerDamage = 0;
     int32 opponentDamage = 0;
+    int32 playerHitChance = 0;
+    uint32 playerHitRoll = 0;
+    bool playerMissed = false;
+    int32 opponentHitChance = 0;
+    uint32 opponentHitRoll = 0;
+    bool opponentMissed = false;
     bool poisonExpired = false;
     bool poisonApplied = false;
 
@@ -1208,15 +1217,35 @@ void WorldSession::HandlePetBattleInput(WorldPackets::BattlePet::PetBattleInput&
 
     auto executePlayerAction = [&]()
     {
-        playerDamage =
-            CalculatePetBattleDirectDamage(
-                playerAbility.DirectBaseDamage,
-                state.PlayerRawPower);
+        bool const forcedPlayerMiss =
+            state.ForceNextPlayerMiss;
 
-        state.OpponentHealth =
-            std::max<int32>(
-                0,
-                state.OpponentHealth - playerDamage);
+        if (forcedPlayerMiss)
+            state.ForceNextPlayerMiss = false;
+
+        // PB-EXP-010 direct accuracy resolution.
+        playerHitChance = std::clamp<int32>(
+            playerAbility.DirectAccuracy +
+                state.PlayerAccuracy,
+            0,
+            100);
+        playerHitRoll = urand(1, 100);
+        playerMissed =
+            forcedPlayerMiss ||
+            playerHitRoll > uint32(playerHitChance);
+
+        if (!playerMissed)
+        {
+            playerDamage =
+                CalculatePetBattleDirectDamage(
+                    playerAbility.DirectBaseDamage,
+                    state.PlayerRawPower);
+
+            state.OpponentHealth =
+                std::max<int32>(
+                    0,
+                    state.OpponentHealth - playerDamage);
+        }
 
         lethalRound = state.OpponentHealth == 0;
 
@@ -1224,9 +1253,11 @@ void WorldSession::HandlePetBattleInput(WorldPackets::BattlePet::PetBattleInput&
         playerAttack.AbilityEffectID =
             playerAbility.DirectEffectID;
         playerAttack.Flags =
-            lethalRound ?
-                uint16(0x1000) :
-                uint16(0);
+            playerMissed ?
+                uint16(0x0002) :
+                (lethalRound ?
+                    uint16(0x1000) :
+                    uint16(0));
         playerAttack.SourceAuraInstanceID = 0;
         playerAttack.TurnInstanceID = nextTurnInstanceID++;
         playerAttack.EffectType = 0;
@@ -1243,7 +1274,18 @@ void WorldSession::HandlePetBattleInput(WorldPackets::BattlePet::PetBattleInput&
         playerAttack.Targets.push_back(opponentTarget);
         roundResult.MsgData.Effects.push_back(playerAttack);
 
-        if (!lethalRound &&
+        if (forcedPlayerMiss)
+        {
+            TC_LOG_ERROR("network.opcode",
+                "PB-EXP-009 forced miss emitted: player={}, ability={}, effect={}, flags=0x0002, opponentHealth={}",
+                _player->GetGUID().ToString(),
+                playerAbility.AbilityID,
+                playerAbility.DirectEffectID,
+                state.OpponentHealth);
+        }
+
+        if (!playerMissed &&
+            !lethalRound &&
             playerAbility.AppliesPeriodicAura)
         {
             poisonApplied = true;
@@ -1267,32 +1309,41 @@ void WorldSession::HandlePetBattleInput(WorldPackets::BattlePet::PetBattleInput&
             state.OpponentPoisonRoundsRemaining =
                 playerAbility.AuraDuration;
             state.OpponentPoisonCurrentRound = 0;
-
-            // The server-side aura is authoritative, but no aura/state
-            // effect target is emitted until its 10.2.7 wire contract is
-            // grounded by a real packet capture.
         }
     };
-
     auto executeOpponentAction = [&]()
     {
-        opponentDamage =
-            CalculatePetBattleDirectDamage(
-                opponentAbility.DirectBaseDamage,
-                state.OpponentRawPower);
+        opponentHitChance = std::clamp<int32>(
+            opponentAbility.DirectAccuracy +
+                state.OpponentAccuracy,
+            0,
+            100);
+        opponentHitRoll = urand(1, 100);
+        opponentMissed =
+            opponentHitRoll > uint32(opponentHitChance);
 
-        state.PlayerHealth =
-            std::max<int32>(
-                0,
-                state.PlayerHealth - opponentDamage);
+        if (!opponentMissed)
+        {
+            opponentDamage =
+                CalculatePetBattleDirectDamage(
+                    opponentAbility.DirectBaseDamage,
+                    state.OpponentRawPower);
+
+            state.PlayerHealth =
+                std::max<int32>(
+                    0,
+                    state.PlayerHealth - opponentDamage);
+        }
 
         WorldPackets::BattlePet::PetBattleEffect opponentAttack;
         opponentAttack.AbilityEffectID =
             opponentAbility.DirectEffectID;
         opponentAttack.Flags =
-            state.PlayerHealth == 0 ?
-                uint16(0x1000) :
-                uint16(0);
+            opponentMissed ?
+                uint16(0x0002) :
+                (state.PlayerHealth == 0 ?
+                    uint16(0x1000) :
+                    uint16(0));
         opponentAttack.SourceAuraInstanceID = 0;
         opponentAttack.TurnInstanceID = nextTurnInstanceID++;
         opponentAttack.EffectType = 0;
@@ -1311,7 +1362,6 @@ void WorldSession::HandlePetBattleInput(WorldPackets::BattlePet::PetBattleInput&
 
         lethalRound = state.PlayerHealth == 0;
     };
-
     if (playerActsFirst)
     {
         executePlayerAction();
@@ -1328,20 +1378,39 @@ void WorldSession::HandlePetBattleInput(WorldPackets::BattlePet::PetBattleInput&
     }
 
     if (!lethalRound &&
-
         state.OpponentPoisonAuraInstanceID != 0 &&
-
         state.OpponentPoisonRoundsRemaining > 0)
     {
-        poisonTickDamage =
-            CalculatePetBattleDirectDamage(
-                state.OpponentPoisonBaseDamage,
-                state.PlayerRawPower);
+        bool const forcedPoisonMiss =
+            state.ForceNextPoisonTickMiss;
 
-        state.OpponentHealth =
-            std::max<int32>(
-                0,
-                state.OpponentHealth - poisonTickDamage);
+        if (forcedPoisonMiss)
+            state.ForceNextPoisonTickMiss = false;
+
+        // PB-EXP-011 periodic accuracy resolution. Aura duration advances
+        // on every attempted tick, including misses.
+        poisonHitChance = std::clamp<int32>(
+            state.OpponentPoisonAccuracy +
+                state.PlayerAccuracy,
+            0,
+            100);
+        poisonHitRoll = urand(1, 100);
+        poisonMissed =
+            forcedPoisonMiss ||
+            poisonHitRoll > uint32(poisonHitChance);
+
+        if (!poisonMissed)
+        {
+            poisonTickDamage =
+                CalculatePetBattleDirectDamage(
+                    state.OpponentPoisonBaseDamage,
+                    state.PlayerRawPower);
+
+            state.OpponentHealth =
+                std::max<int32>(
+                    0,
+                    state.OpponentHealth - poisonTickDamage);
+        }
 
         ++state.OpponentPoisonCurrentRound;
         --state.OpponentPoisonRoundsRemaining;
@@ -1350,9 +1419,11 @@ void WorldSession::HandlePetBattleInput(WorldPackets::BattlePet::PetBattleInput&
         poisonTick.AbilityEffectID =
             state.OpponentPoisonEffectID;
         poisonTick.Flags =
-            state.OpponentHealth == 0 ?
-                uint16(0x1000) :
-                uint16(0);
+            poisonMissed ?
+                uint16(0x0002) :
+                (state.OpponentHealth == 0 ?
+                    uint16(0x1000) :
+                    uint16(0));
         poisonTick.SourceAuraInstanceID =
             uint16(state.OpponentPoisonAuraInstanceID);
         poisonTick.TurnInstanceID = nextTurnInstanceID++;
@@ -1370,7 +1441,21 @@ void WorldSession::HandlePetBattleInput(WorldPackets::BattlePet::PetBattleInput&
         poisonTick.Targets.push_back(tickTarget);
         roundResult.MsgData.Effects.push_back(poisonTick);
 
-        // PB-EXP-004 end-of-round poison tick.
+        TC_LOG_ERROR("network.opcode",
+            "Pet battle PB-EXP-011 poison tick resolved: player={}, baseAccuracy={}, accuracyModifier={}, hitChance={}, hitRoll={}, forcedMiss={}, missed={}, damage={}, opponentHealth={}, auraInstance={}, roundsRemaining={}, currentRound={}",
+            _player->GetGUID().ToString(),
+            state.OpponentPoisonAccuracy,
+            state.PlayerAccuracy,
+            poisonHitChance,
+            poisonHitRoll,
+            forcedPoisonMiss,
+            poisonMissed,
+            poisonTickDamage,
+            state.OpponentHealth,
+            state.OpponentPoisonAuraInstanceID,
+            state.OpponentPoisonRoundsRemaining,
+            state.OpponentPoisonCurrentRound);
+
         poisonExpired =
             state.OpponentPoisonRoundsRemaining == 0;
 
@@ -1436,7 +1521,7 @@ void WorldSession::HandlePetBattleInput(WorldPackets::BattlePet::PetBattleInput&
     SendPacket(roundResult.Write());
 
     TC_LOG_ERROR("network.opcode",
-        "Pet battle PB-EXP-008 speed-ordered round sent: player={}, clientRound={}, serverRound={}, speedsTied={}, speedTieRoll={}, playerActsFirst={}, playerSpeed={}, opponentSpeed={}, playerAbility={}, playerTurn={}, directEffect={}, directBase={}, directDamage={}, appliesAura={}, auraApplyEffect={}, auraInstance={}, auraAbility={}, auraPeriodicEffect={}, auraBase={}, auraTickDamage={}, auraRoundsRemaining={}, auraCurrentRound={}, auraApplied={}, auraExpired={}, opponentAbility={}, opponentEffect={}, opponentDamage={}, playerHealthBefore={}, playerHealthAfter={}, opponentHealthBefore={}, opponentHealthAfter={}, lethal={}, finalizing={}",
+        "Pet battle PB-EXP-010 accuracy-resolved round sent: player={}, clientRound={}, serverRound={}, speedsTied={}, speedTieRoll={}, playerActsFirst={}, playerSpeed={}, opponentSpeed={}, playerAbility={}, playerTurn={}, directEffect={}, directBase={}, playerBaseAccuracy={}, playerAccuracyModifier={}, playerHitChance={}, playerHitRoll={}, playerMissed={}, directDamage={}, appliesAura={}, auraApplyEffect={}, auraInstance={}, auraAbility={}, auraPeriodicEffect={}, auraBase={}, auraTickDamage={}, auraRoundsRemaining={}, auraCurrentRound={}, auraApplied={}, auraExpired={}, opponentAbility={}, opponentEffect={}, opponentBaseAccuracy={}, opponentAccuracyModifier={}, opponentHitChance={}, opponentHitRoll={}, opponentMissed={}, opponentDamage={}, playerHealthBefore={}, playerHealthAfter={}, opponentHealthBefore={}, opponentHealthAfter={}, lethal={}, finalizing={}",
         _player->GetGUID().ToString(),
         packet.Round,
         state.Round,
@@ -1449,6 +1534,11 @@ void WorldSession::HandlePetBattleInput(WorldPackets::BattlePet::PetBattleInput&
         playerAbility.TurnID,
         playerAbility.DirectEffectID,
         playerAbility.DirectBaseDamage,
+        playerAbility.DirectAccuracy,
+        state.PlayerAccuracy,
+        playerHitChance,
+        playerHitRoll,
+        playerMissed,
         playerDamage,
         playerAbility.AppliesPeriodicAura,
         playerAbility.AuraApplyEffectID,
@@ -1463,6 +1553,11 @@ void WorldSession::HandlePetBattleInput(WorldPackets::BattlePet::PetBattleInput&
         poisonExpired,
         opponentAbility.AbilityID,
         opponentAbility.DirectEffectID,
+        opponentAbility.DirectAccuracy,
+        state.OpponentAccuracy,
+        opponentHitChance,
+        opponentHitRoll,
+        opponentMissed,
         opponentDamage,
         playerHealthBefore,
         state.PlayerHealth,

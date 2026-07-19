@@ -1068,6 +1068,8 @@ class TC_GAME_API WorldSession
             bool Finalizing = false;
             bool PlayerRooted = false;
             bool RestorePlayerPosition = false;
+            bool ForceNextPlayerMiss = false;
+            bool ForceNextPoisonTickMiss = false;
             float OriginalPlayerX = 0.0f;
             float OriginalPlayerY = 0.0f;
             float OriginalPlayerZ = 0.0f;

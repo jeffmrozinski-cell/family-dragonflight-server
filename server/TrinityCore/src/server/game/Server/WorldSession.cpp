@@ -386,6 +386,27 @@ void WorldSession::ClearPetBattleTestState(char const* reason)
         if (_petBattleTestState.PlayerRooted)
             _player->SetControlled(false, UNIT_STATE_ROOT);
 
+        if (_petBattleTestState.RestorePlayerPosition &&
+            _player->IsInWorld())
+        {
+            Position restorePosition(
+                _petBattleTestState.OriginalPlayerX,
+                _petBattleTestState.OriginalPlayerY,
+                _petBattleTestState.OriginalPlayerZ,
+                _petBattleTestState.OriginalPlayerOrientation);
+
+            _player->NearTeleportTo(restorePosition);
+
+            TC_LOG_ERROR("network.opcode",
+                "Pet battle test player position restored: reason={}, player={}, position=({},{},{},{})",
+                reason,
+                GetPlayerInfo(),
+                restorePosition.GetPositionX(),
+                restorePosition.GetPositionY(),
+                restorePosition.GetPositionZ(),
+                restorePosition.GetOrientation());
+        }
+
         if (!_petBattleTestState.ProxyGuid.IsEmpty())
         {
             if (Creature* proxy = ObjectAccessor::GetCreature(

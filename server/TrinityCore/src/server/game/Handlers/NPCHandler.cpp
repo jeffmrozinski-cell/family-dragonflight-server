@@ -24,7 +24,6 @@
 #include "Creature.h"
 #include "CreatureAI.h"
 #include "DatabaseEnv.h"
-#include "DB2Stores.h"
 #include "GameObject.h"
 #include "GameObjectAI.h"
 #include "GossipDef.h"
@@ -200,6 +199,7 @@ void WorldSession::HandleGossipHelloOpcode(WorldPackets::NPC::Hello& packet)
         {
             AddGossipItemFor(_player, GossipOptionNpc::None, "Spawn native wild-pet test snake.", GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 100);
             AddGossipItemFor(_player, GossipOptionNpc::None, "Start direct pet-battle test.", GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 104);
+            AddGossipItemFor(_player, GossipOptionNpc::None, "Log runtime DB2 pet abilities.", GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 105);
             AddGossipItemFor(_player, GossipOptionNpc::None, "Reset pet-battle test state.", GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 101);
             AddGossipItemFor(_player, GossipOptionNpc::None, "Log current pet-battle test state.", GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 102);
             AddGossipItemFor(_player, GossipOptionNpc::None, "Enable 60-second pet-battle packet trace.", GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 103);
@@ -295,6 +295,236 @@ void WorldSession::HandleGossipSelectOptionOpcode(WorldPackets::NPC::GossipSelec
                     _player->GetGUID().ToString());
                 return;
             }
+            case GOSSIP_ACTION_INFO_DEF + 105:
+            {
+                TC_LOG_INFO("server.loading",
+                    "PB-EXP-003 runtime DB2 inventory selected: player={}, species=75",
+                    _player->GetGUID().ToString());
+
+                std::vector<uint32> speciesAbilities;
+
+                for (BattlePetSpeciesXAbilityEntry const* relation :
+                    sBattlePetSpeciesXAbilityStore)
+                {
+                    if (!relation ||
+                        relation->BattlePetSpeciesID != 75)
+                        continue;
+
+                    speciesAbilities.push_back(
+                        relation->BattlePetAbilityID);
+
+                    TC_LOG_INFO("server.loading",
+                        "PB-EXP-003 species ability relation: relationId={}, species={}, ability={}, requiredLevel={}, slot={}",
+                        relation->ID,
+                        relation->BattlePetSpeciesID,
+                        relation->BattlePetAbilityID,
+                        relation->RequiredLevel,
+                        relation->SlotEnum);
+                }
+
+                std::sort(
+                    speciesAbilities.begin(),
+                    speciesAbilities.end());
+
+                speciesAbilities.erase(
+                    std::unique(
+                        speciesAbilities.begin(),
+                        speciesAbilities.end()),
+                    speciesAbilities.end());
+
+                for (uint32 abilityID : speciesAbilities)
+                {
+                    BattlePetAbilityEntry const* ability =
+                        sBattlePetAbilityStore.LookupEntry(abilityID);
+
+                    TC_LOG_INFO("server.loading",
+                        "PB-EXP-003 ability: id={}, found={}, petType={}, cooldown={}, visual={}, flags={}",
+                        abilityID,
+                        ability != nullptr,
+                        ability ? ability->PetTypeEnum : 0,
+                        ability ? ability->Cooldown : 0,
+                        ability ? ability->BattlePetVisualID : 0,
+                        ability ? ability->Flags : 0);
+
+                    for (BattlePetAbilityTurnEntry const* turn :
+                        sBattlePetAbilityTurnStore)
+                    {
+                        if (!turn ||
+                            turn->BattlePetAbilityID != abilityID)
+                            continue;
+
+                        TC_LOG_INFO("server.loading",
+                            "PB-EXP-003 turn: ability={}, turnId={}, order={}, turnType={}, eventType={}, visual={}",
+                            abilityID,
+                            turn->ID,
+                            turn->OrderIndex,
+                            turn->TurnTypeEnum,
+                            turn->EventTypeEnum,
+                            turn->BattlePetVisualID);
+
+                        for (BattlePetAbilityEffectEntry const* effect :
+                            sBattlePetAbilityEffectStore)
+                        {
+                            if (!effect ||
+                                effect->BattlePetAbilityTurnID != turn->ID)
+                                continue;
+
+                            TC_LOG_INFO("server.loading",
+                                "PB-EXP-003 effect: ability={}, turnId={}, effectId={}, order={}, property={}, auraAbility={}, visual={}, params=[{},{},{},{},{},{}]",
+                                abilityID,
+                                turn->ID,
+                                effect->ID,
+                                effect->OrderIndex,
+                                effect->BattlePetEffectPropertiesID,
+                                effect->AuraBattlePetAbilityID,
+                                effect->BattlePetVisualID,
+                                effect->Param[0],
+                                effect->Param[1],
+                                effect->Param[2],
+                                effect->Param[3],
+                                effect->Param[4],
+                                effect->Param[5]);
+                        }
+                    }
+                }
+
+                LocaleConstant const locale =
+                    GetSessionDbLocaleIndex();
+
+                for (uint32 focusedAbilityID :
+                    std::array<uint32, 2>{ 152, 379 })
+                {
+                    BattlePetAbilityEntry const* focusedAbility =
+                        sBattlePetAbilityStore.LookupEntry(
+                            focusedAbilityID);
+
+                    if (!focusedAbility)
+                    {
+                        TC_LOG_ERROR("server.loading",
+                            "PB-EXP-003 focused ability missing: ability={}",
+                            focusedAbilityID);
+                        continue;
+                    }
+
+                    std::string const& focusedName =
+                        focusedAbility->Name[locale];
+                    std::string const& focusedDescription =
+                        focusedAbility->Description[locale];
+
+                    TC_LOG_INFO("server.loading",
+                        "PB-EXP-003 focused ability metadata: ability={}, name={}, description={}, petType={}, cooldown={}, visual={}, flags={}",
+                        focusedAbilityID,
+                        focusedName,
+                        focusedDescription,
+                        focusedAbility->PetTypeEnum,
+                        focusedAbility->Cooldown,
+                        focusedAbility->BattlePetVisualID,
+                        focusedAbility->Flags);
+
+                    uint32 focusedTurnCount = 0;
+                    uint32 focusedEffectCount = 0;
+
+                    for (BattlePetAbilityTurnEntry const* focusedTurn :
+                        sBattlePetAbilityTurnStore)
+                    {
+                        if (!focusedTurn ||
+                            focusedTurn->BattlePetAbilityID !=
+                                focusedAbilityID)
+                            continue;
+
+                        ++focusedTurnCount;
+
+                        TC_LOG_INFO("server.loading",
+                            "PB-EXP-003 focused turn: ability={}, turnId={}, order={}, turnType={}, eventType={}, visual={}",
+                            focusedAbilityID,
+                            focusedTurn->ID,
+                            focusedTurn->OrderIndex,
+                            focusedTurn->TurnTypeEnum,
+                            focusedTurn->EventTypeEnum,
+                            focusedTurn->BattlePetVisualID);
+
+                        for (BattlePetAbilityEffectEntry const* focusedEffect :
+                            sBattlePetAbilityEffectStore)
+                        {
+                            if (!focusedEffect ||
+                                focusedEffect->BattlePetAbilityTurnID !=
+                                    focusedTurn->ID)
+                                continue;
+
+                            ++focusedEffectCount;
+
+                            TC_LOG_INFO("server.loading",
+                                "PB-EXP-003 focused effect: ability={}, turnId={}, effectId={}, order={}, property={}, auraAbility={}, visual={}, params=[{},{},{},{},{},{}]",
+                                focusedAbilityID,
+                                focusedTurn->ID,
+                                focusedEffect->ID,
+                                focusedEffect->OrderIndex,
+                                focusedEffect->BattlePetEffectPropertiesID,
+                                focusedEffect->AuraBattlePetAbilityID,
+                                focusedEffect->BattlePetVisualID,
+                                focusedEffect->Param[0],
+                                focusedEffect->Param[1],
+                                focusedEffect->Param[2],
+                                focusedEffect->Param[3],
+                                focusedEffect->Param[4],
+                                focusedEffect->Param[5]);
+                        }
+                    }
+
+                    TC_LOG_INFO("server.loading",
+                        "PB-EXP-003 focused execution summary: ability={}, turns={}, effects={}",
+                        focusedAbilityID,
+                        focusedTurnCount,
+                        focusedEffectCount);
+
+                    uint32 stateCount = 0;
+
+                    for (BattlePetAbilityStateEntry const* abilityState :
+                        sBattlePetAbilityStateStore)
+                    {
+                        if (!abilityState ||
+                            uint32(abilityState->BattlePetAbilityID) !=
+                                focusedAbilityID)
+                            continue;
+
+                        ++stateCount;
+
+                        BattlePetStateEntry const* stateDefinition =
+                            sBattlePetStateStore.LookupEntry(
+                                abilityState->BattlePetStateID);
+
+                        TC_LOG_INFO("server.loading",
+                            "PB-EXP-003 focused ability state: ability={}, rowId={}, stateId={}, stateLuaName={}, stateFlags={}, stateVisual={}, value={}",
+                            focusedAbilityID,
+                            abilityState->ID,
+                            abilityState->BattlePetStateID,
+                            stateDefinition ?
+                                stateDefinition->LuaName :
+                                "<missing>",
+                            stateDefinition ?
+                                stateDefinition->Flags :
+                                0,
+                            stateDefinition ?
+                                stateDefinition->BattlePetVisualID :
+                                0,
+                            abilityState->Value);
+                    }
+
+                    TC_LOG_INFO("server.loading",
+                        "PB-EXP-003 focused ability state summary: ability={}, stateRows={}",
+                        focusedAbilityID,
+                        stateCount);
+                }
+
+                TC_LOG_INFO("server.loading",
+                    "PB-EXP-003 runtime DB2 inventory complete: species=75, uniqueAbilities={}",
+                    speciesAbilities.size());
+
+                _player->PlayerTalkClass->SendCloseGossip();
+                SendNotification(
+                    "Runtime DB2 pet ability inventory written to the server log.");
+                return;
+            }
             default:
                 break;
         }
@@ -320,12 +550,20 @@ void WorldSession::HandleGossipSelectOptionOpcode(WorldPackets::NPC::GossipSelec
         float const battleFacing = _player->GetOrientation();
         float const axisX = std::cos(battleFacing);
         float const axisY = std::sin(battleFacing);
-        float const centerDistance = 6.0f;
-        float const participantHalfSpacing = 4.0f;
+        // PB-EXP-005 delayed scene opening relocates the direct arena without moving Audrey.
+        float const centerDistance = 0.0f;
+        float const lateralDistance = 10.0f;
+        float const participantHalfSpacing = 2.5f;
+        float const lateralX = -axisY;
+        float const lateralY = axisX;
 
         Position battleOrigin(
-            _player->GetPositionX() + axisX * centerDistance,
-            _player->GetPositionY() + axisY * centerDistance,
+            _player->GetPositionX() +
+                axisX * centerDistance +
+                lateralX * lateralDistance,
+            _player->GetPositionY() +
+                axisY * centerDistance +
+                lateralY * lateralDistance,
             _player->GetPositionZ(),
             battleFacing);
 
@@ -354,8 +592,21 @@ void WorldSession::HandleGossipSelectOptionOpcode(WorldPackets::NPC::GossipSelec
             opponentBattlePosition.GetPositionX(),
             opponentBattlePosition.GetPositionY(),
             opponentBattlePosition.GetPositionZ());
-
         _player->PlayerTalkClass->SendCloseGossip();
+
+        TC_LOG_INFO("server.loading",
+            "PB-EXP-002 delayed direct scene selected without temporary anchor: player={}, AudreyGuid={}, origin=({},{},{}), playerPosition=({},{},{}), opponentPosition=({},{},{})",
+            _player->GetGUID().ToString(),
+            unit->GetGUID().ToString(),
+            battleOrigin.GetPositionX(),
+            battleOrigin.GetPositionY(),
+            battleOrigin.GetPositionZ(),
+            playerBattlePosition.GetPositionX(),
+            playerBattlePosition.GetPositionY(),
+            playerBattlePosition.GetPositionZ(),
+            opponentBattlePosition.GetPositionX(),
+            opponentBattlePosition.GetPositionY(),
+            opponentBattlePosition.GetPositionZ());
 
         StartPetBattleTest(
             unit,

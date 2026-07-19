@@ -1067,6 +1067,11 @@ class TC_GAME_API WorldSession
             bool ReadyForInput = false;
             bool Finalizing = false;
             bool PlayerRooted = false;
+            bool RestorePlayerPosition = false;
+            float OriginalPlayerX = 0.0f;
+            float OriginalPlayerY = 0.0f;
+            float OriginalPlayerZ = 0.0f;
+            float OriginalPlayerOrientation = 0.0f;
             ObjectGuid ProxyGuid;
             uint32 Round = 0;
             int32 PlayerHealth = 0;
@@ -1075,6 +1080,15 @@ class TC_GAME_API WorldSession
             int32 OpponentHealth = 0;
             int32 OpponentMaxHealth = 0;
             int32 OpponentRawPower = 0;
+            uint32 NextAuraInstanceID = 1;
+            uint32 OpponentPoisonAuraInstanceID = 0;
+            uint32 OpponentPoisonAbilityID = 0;
+            uint32 OpponentPoisonEffectID = 0;
+            uint32 OpponentPoisonStateID = 0;
+            int32 OpponentPoisonBaseDamage = 0;
+            int32 OpponentPoisonAccuracy = 0;
+            int32 OpponentPoisonRoundsRemaining = 0;
+            int32 OpponentPoisonCurrentRound = 0;
         };
 
         void QueuePacket(WorldPacket* new_packet);

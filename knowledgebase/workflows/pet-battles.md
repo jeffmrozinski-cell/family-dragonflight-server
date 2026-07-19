@@ -986,3 +986,49 @@ When a significant pet-battle experiment completes:
 9. Create a focused Git commit when the implementation is worth retaining.
 
 Do not commit a speculative interpretation as a verified protocol fact.
+## PB-EXP-004 through PB-EXP-007: Periodic Damage and Stable Direct Arena
+
+### Confirmed behavior
+
+- The synthetic battle resolver supports one immediate direct-damage effect and an optional property-54 aura whose referenced ability contains one periodic direct-damage effect.
+- Poison Fang (ability 152) deals immediate damage, applies server-authoritative Poisoned state, and deals periodic damage at the end of each round.
+- A lethal immediate attack suppresses the opponent action and the end-of-round poison tick.
+- The visible Poisoned aura remains deferred until its Dragonflight 10.2.7 round-effect wire contract is grounded by a real packet capture.
+- The direct battle moves the player into a compact arena and restores the exact original position and orientation during shared battle cleanup after victory, forfeit, reset, or logout.
+
+### Client scene initialization
+
+Sending the pet-battle opening packets immediately after teleporting the player caused the client to build the battlefield at the player's old location. The reliable direct sequence is:
+
+1. Compute the arena origin and participant positions.
+2. Save the player's original position and orientation.
+3. Teleport and root the player at the battle position.
+4. Wait 500 ms so the client processes the relocation.
+5. Send `SMSG_PET_BATTLE_FINALIZE_LOCATION`, `SMSG_PET_BATTLE_INITIAL_UPDATE`, and `SMSG_PET_BATTLE_FIRST_ROUND` in that order.
+6. Send replacements-made after the normal settling interval.
+
+The world target does not need to move, and the direct path does not require a temporary proxy creature.
+
+### Duplicate opponent model
+
+`PetBattleFullUpdate` has both scene-level NPC metadata and per-pet metadata. Populating all of these for a synthetic direct battle caused two client-rendered snakes:
+
+- The opponent pet record produced the active snake that approaches and participates in combat.
+- `NpcCreatureID` and `NpcDisplayID` produced a second stationary, unclickable scene NPC that disappeared during scene teardown.
+
+For direct synthetic battles:
+
+- `InitialWildPetGUID` is empty.
+- `NpcCreatureID` is zero.
+- `NpcDisplayID` is zero.
+- The opponent pet record remains authoritative for creature and display information.
+
+Native wild-pet battles retain their real proxy GUID and scene NPC metadata.
+
+### Deferred follow-up slices
+
+- Visible aura/debuff round-effect serialization
+- Equal-speed turn-order tie breaking
+- Accuracy and miss resolution
+- Damage variance
+- Critical hits

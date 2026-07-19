@@ -1077,9 +1077,15 @@ class TC_GAME_API WorldSession
             int32 PlayerHealth = 0;
             int32 PlayerMaxHealth = 0;
             int32 PlayerRawPower = 0;
+            int32 PlayerRawSpeed = 0;
+            int32 PlayerCritChance = 0;
+            int32 PlayerAccuracy = 0;
             int32 OpponentHealth = 0;
             int32 OpponentMaxHealth = 0;
             int32 OpponentRawPower = 0;
+            int32 OpponentRawSpeed = 0;
+            int32 OpponentCritChance = 0;
+            int32 OpponentAccuracy = 0;
             uint32 NextAuraInstanceID = 1;
             uint32 OpponentPoisonAuraInstanceID = 0;
             uint32 OpponentPoisonAbilityID = 0;
@@ -1106,9 +1112,15 @@ class TC_GAME_API WorldSession
             int32 playerHealth,
             int32 playerMaxHealth,
             int32 playerRawPower,
+            int32 playerRawSpeed,
+            int32 playerCritChance,
+            int32 playerAccuracy,
             int32 opponentHealth,
             int32 opponentMaxHealth,
             int32 opponentRawPower,
+            int32 opponentRawSpeed,
+            int32 opponentCritChance,
+            int32 opponentAccuracy,
             ObjectGuid proxyGuid);
         PetBattleTestState& GetPetBattleTestState() { return _petBattleTestState; }
         PetBattleTestState const& GetPetBattleTestState() const { return _petBattleTestState; }

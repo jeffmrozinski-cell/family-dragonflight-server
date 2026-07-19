@@ -339,9 +339,15 @@ void WorldSession::BeginPetBattleTestState(
     int32 playerHealth,
     int32 playerMaxHealth,
     int32 playerRawPower,
+    int32 playerRawSpeed,
+    int32 playerCritChance,
+    int32 playerAccuracy,
     int32 opponentHealth,
     int32 opponentMaxHealth,
     int32 opponentRawPower,
+    int32 opponentRawSpeed,
+    int32 opponentCritChance,
+    int32 opponentAccuracy,
     ObjectGuid proxyGuid)
 {
     _petBattleTestState = {};
@@ -350,9 +356,15 @@ void WorldSession::BeginPetBattleTestState(
     _petBattleTestState.PlayerHealth = playerHealth;
     _petBattleTestState.PlayerMaxHealth = playerMaxHealth;
     _petBattleTestState.PlayerRawPower = playerRawPower;
+    _petBattleTestState.PlayerRawSpeed = playerRawSpeed;
+    _petBattleTestState.PlayerCritChance = playerCritChance;
+    _petBattleTestState.PlayerAccuracy = playerAccuracy;
     _petBattleTestState.OpponentHealth = opponentHealth;
     _petBattleTestState.OpponentMaxHealth = opponentMaxHealth;
     _petBattleTestState.OpponentRawPower = opponentRawPower;
+    _petBattleTestState.OpponentRawSpeed = opponentRawSpeed;
+    _petBattleTestState.OpponentCritChance = opponentCritChance;
+    _petBattleTestState.OpponentAccuracy = opponentAccuracy;
 
     TC_LOG_ERROR("network.opcode",
         "Pet battle test state initialized: player={}, round=0, playerHealth={}/{}, playerRawPower={}, opponentHealth={}/{}, opponentRawPower={}",

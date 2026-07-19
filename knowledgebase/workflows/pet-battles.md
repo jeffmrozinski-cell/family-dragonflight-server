@@ -1032,3 +1032,40 @@ Native wild-pet battles retain their real proxy GUID and scene NPC metadata.
 - Accuracy and miss resolution
 - Damage variance
 - Critical hits
+## PB-EXP-008: Speed-Ordered Combat Resolution
+
+### Confirmed behavior
+
+- Action order uses the active pets' raw speed state.
+- The faster pet acts first.
+- Equal speed uses an independent `urand(0, 1)` tie roll:
+  - `0` means the player pet acts first.
+  - `1` means the opponent pet acts first.
+- Verified sequences were not alternating; observed sequences included `0,1,0,0,1` and `1,0,1,1,0`.
+- `TurnInstanceID` follows resolved action order.
+- A lethal first action suppresses the slower action.
+- Poison remains an end-of-round effect unless a direct action already ended the battle.
+
+### One-pet defeat lifecycle
+
+- Either active pet reaching zero ends this one-pet test battle.
+- Player death marks pet X `0`; opponent death marks pet X `3`.
+- Final-round winner fields and health values match the actual result.
+- Natural player defeat completes without surrender.
+- Final acknowledgement finishes the battle, clears test state, unroots the player, and restores the exact original position and orientation.
+
+### Accuracy-state semantics
+
+`BattlePetState` ID `41` is an accuracy modifier, not the complete hit chance.
+
+The ability DB2 effect already supplies base accuracy, such as `100` for Bite and Poison Fang. Sending state `41 = 100` caused the client to display `200%`.
+
+The baseline fixture now sends accuracy modifier `0` for both sides while leaving DB2 accuracy authoritative.
+
+### Deferred follow-up
+
+- Actual hit and miss rolls
+- Correct miss effect flags and client presentation
+- Damage variance
+- Critical-hit rolls
+- Correct critical-hit effect flags and client presentation

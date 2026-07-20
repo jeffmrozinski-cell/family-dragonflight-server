@@ -1071,6 +1071,7 @@ class TC_GAME_API WorldSession
             bool ForceNextPlayerMiss = false;
             bool ForceNextPoisonTickMiss = false;
             bool ForceNextPlayerCritical = false;
+            bool ForceNextPlayerMaxVariance = false;
             float OriginalPlayerX = 0.0f;
             float OriginalPlayerY = 0.0f;
             float OriginalPlayerZ = 0.0f;

@@ -1175,8 +1175,8 @@ The Dragonflight 10.2.7 client correctly interprets pet-battle effect flag `0x00
 Confirmed behavior:
 
 - The client visibly presents the attack as critical.
-- Critical direct damage is doubled.
-- Bite deals `60` instead of its normal `30`.
+- Critical direct damage is multiplied by `1.5`.
+- Bite deals `45` instead of its normal `30`.
 - The effect target health matches the doubled damage.
 - The round remains synchronized.
 - Later non-critical attacks return to normal damage.
@@ -1189,7 +1189,7 @@ Audrey action `+108` starts a direct battle with a one-shot forced player critic
 The first successful player direct attack:
 
 - Uses effect flag `0x0004`.
-- Doubles final direct damage.
+- Multiplies final direct damage by `1.5`.
 - Consumes the one-shot forced-critical state.
 - Returns to normal critical resolution on later attacks.
 
@@ -1210,7 +1210,7 @@ Resolution:
 - The chance is clamped to `0-100`.
 - Roll `urand(1, 100)`.
 - A successful hit is critical when the roll is less than or equal to the clamped crit chance.
-- Critical direct damage is multiplied by `2`.
+- Critical direct damage is multiplied by `1.5`.
 - Critical effects use flag `0x0004`.
 - Misses remain authoritative and suppress critical resolution.
 
@@ -1226,7 +1226,7 @@ This is a protocol fixture, not a final balance decision. A 5% chance means roug
 A confirmed normal direct battle produced:
 
 1. Player crit chance `5`, roll `46`: no critical, `30` damage.
-2. Player crit chance `5`, roll `4`: critical, `60` damage.
+2. Player crit chance `5`, roll `4`: critical, `45` damage.
 3. Player crit chance `5`, roll `6`: no critical, `30` damage.
 4. Opponent crit rolls were also evaluated independently and remained non-critical in that run.
 5. Battle input and finalization remained synchronized.
@@ -1243,3 +1243,91 @@ The following remain separate combat-formula work:
 - Dodge modifiers
 - Level-difference accuracy penalties
 - Final balancing of baseline critical chances
+## PB-EXP-014: Direct Damage Variance
+
+### Corrected critical multiplier
+
+The critical-hit wire contract remains confirmed:
+
+- Critical flag: `0x0004`
+- Client presentation: critical hit
+- Misses take precedence over criticals
+
+The direct critical multiplier was corrected from the earlier experimental `2.0` value to the grounded pet-battle value of `1.5`.
+
+For the level-1 Bite fixture:
+
+- Normal unvaried damage: `30`
+- Unvaried critical damage: `45`
+
+The forced-critical Audrey regression remains action `+108`.
+
+### Direct damage variance
+
+Successful player and opponent direct attacks now roll independent damage variance from `90` through `110` percent.
+
+The calculation order is:
+
+1. Resolve hit or miss.
+2. Calculate power-scaled base direct damage.
+3. Roll direct variance with `urand(90, 110)`.
+4. Apply integer percentage scaling.
+5. Apply the `1.5` critical multiplier if the attack is critical.
+6. Clamp resulting health at zero.
+7. Emit miss, critical, and lethal flags as applicable.
+
+For Bite with base direct damage `30`, normal non-critical results range from:
+
+- `27` at `90%`
+- through
+- `33` at `110%`
+
+Integer arithmetic truncates fractional results.
+
+### Audrey maximum-variance regression
+
+Audrey action `+109` starts a one-shot maximum-variance test.
+
+The first successful player direct attack:
+
+- Forces variance to `110%`.
+- Suppresses a natural critical for that one attack.
+- Leaves forced miss and forced critical modes independent.
+- Consumes the one-shot maximum-variance state.
+
+A Bite in this mode deterministically deals `33`, moving the opponent from `145` to `112`.
+
+Later attacks return to normal random variance.
+
+### Critical and variance interaction
+
+Variance is applied before the critical multiplier.
+
+A verified opponent critical produced:
+
+- Base direct damage: `30`
+- Variance: `94%`
+- Varied damage after integer truncation: `28`
+- Critical multiplier: `1.5`
+- Final damage: `42`
+
+This confirms the current integer order:
+
+`floor(baseDamage * variancePercent / 100) * 3 / 2`
+
+### Lethal action suppression
+
+If the faster first action defeats the slower pet, the slower action is not executed.
+
+The round log therefore leaves the suppressed action's diagnostic fields at their initialized values. This is expected and preserves the previously grounded speed-ordering lifecycle.
+
+### Deferred follow-up
+
+The following remain separate work:
+
+- Periodic poison damage variance
+- Periodic critical eligibility
+- Family strong and weak damage modifiers
+- Dodge modifiers
+- Level-difference accuracy penalties
+- Broader combat-state modifiers

@@ -359,15 +359,58 @@ namespace
         return true;
     }
 
-    int32 CalculatePetBattleDirectDamage(
-        int32 baseDamage,
-        int32 rawPower)
+    struct PetBattleDamageResolution
     {
+        int32 BaseDamage = 0;
+        uint32 VariancePct = 100;
+        int32 CritChance = 0;
+        uint32 CritRoll = 0;
+        bool Critical = false;
+        int32 Damage = 0;
+    };
+
+    PetBattleDamageResolution ResolvePetBattleDamage(
+        int32 effectBaseDamage,
+        int32 rawPower,
+        bool canCrit,
+        int32 critChance,
+        bool forceCritical = false,
+        uint32 forcedVariancePct = 0,
+        bool suppressNaturalCritical = false)
+    {
+        PetBattleDamageResolution result;
+
         int32 const powerPercent = rawPower * 5 / 100;
-        return baseDamage +
-            (baseDamage * powerPercent / 100);
-    }
-}
+        result.BaseDamage =
+            effectBaseDamage +
+            (effectBaseDamage * powerPercent / 100);
+
+        result.VariancePct =
+            forcedVariancePct != 0 ?
+                std::clamp<uint32>(forcedVariancePct, 90, 110) :
+                urand(90, 110);
+
+        result.CritChance =
+            canCrit ?
+                std::clamp<int32>(critChance, 0, 100) :
+                0;
+        result.CritRoll = canCrit ? urand(1, 100) : 0;
+        result.Critical =
+            canCrit &&
+            (forceCritical ||
+             (!suppressNaturalCritical &&
+              result.CritRoll <= uint32(result.CritChance)));
+
+        result.Damage =
+            result.BaseDamage *
+            int32(result.VariancePct) /
+            100;
+
+        if (result.Critical)
+            result.Damage = result.Damage * 3 / 2;
+
+        return result;
+    }}
 void WorldSession::HandlePetBattleRequestWild(
     WorldPackets::BattlePet::PetBattleRequestWild& packet)
 {
@@ -1183,6 +1226,8 @@ void WorldSession::HandlePetBattleInput(WorldPackets::BattlePet::PetBattleInput&
     int32 const playerHealthBefore = state.PlayerHealth;
     int32 const opponentHealthBefore = state.OpponentHealth;
 
+    int32 poisonTickBaseDamage = 0;
+    uint32 poisonVariancePct = 100;
     int32 poisonTickDamage = 0;
     int32 poisonHitChance = 0;
     uint32 poisonHitRoll = 0;
@@ -1254,37 +1299,24 @@ void WorldSession::HandlePetBattleInput(WorldPackets::BattlePet::PetBattleInput&
             forcedPlayerMiss ||
             playerHitRoll > uint32(playerHitChance);
 
-        // PB-EXP-013 natural direct critical resolution.
-        playerCritChance = std::clamp<int32>(
-            state.PlayerCritChance,
-            0,
-            100);
-        playerCritRoll = urand(1, 100);
-        playerCritical =
-            !playerMissed &&
-            (forcedPlayerCritical ||
-             (!forcedPlayerMaxVariance &&
-              playerCritRoll <= uint32(playerCritChance)));
-
         if (!playerMissed)
         {
-            playerBaseDamage =
-                CalculatePetBattleDirectDamage(
+            PetBattleDamageResolution const damage =
+                ResolvePetBattleDamage(
                     playerAbility.DirectBaseDamage,
-                    state.PlayerRawPower);
+                    state.PlayerRawPower,
+                    true,
+                    state.PlayerCritChance,
+                    forcedPlayerCritical,
+                    forcedPlayerMaxVariance ? 110 : 0,
+                    forcedPlayerMaxVariance);
 
-            // PB-EXP-014 direct damage variance is applied before crit.
-            playerVariancePct =
-                forcedPlayerMaxVariance ?
-                    110 :
-                    urand(90, 110);
-            playerDamage =
-                playerBaseDamage *
-                int32(playerVariancePct) /
-                100;
-
-            if (playerCritical)
-                playerDamage = playerDamage * 3 / 2;
+            playerBaseDamage = damage.BaseDamage;
+            playerVariancePct = damage.VariancePct;
+            playerCritChance = damage.CritChance;
+            playerCritRoll = damage.CritRoll;
+            playerCritical = damage.Critical;
+            playerDamage = damage.Damage;
 
             state.OpponentHealth =
                 std::max<int32>(
@@ -1396,29 +1428,21 @@ void WorldSession::HandlePetBattleInput(WorldPackets::BattlePet::PetBattleInput&
         opponentMissed =
             opponentHitRoll > uint32(opponentHitChance);
 
-        opponentCritChance = std::clamp<int32>(
-            state.OpponentCritChance,
-            0,
-            100);
-        opponentCritRoll = urand(1, 100);
-        opponentCritical =
-            !opponentMissed &&
-            opponentCritRoll <= uint32(opponentCritChance);
-
         if (!opponentMissed)
         {
-            opponentBaseDamage =
-                CalculatePetBattleDirectDamage(
+            PetBattleDamageResolution const damage =
+                ResolvePetBattleDamage(
                     opponentAbility.DirectBaseDamage,
-                    state.OpponentRawPower);
-            opponentVariancePct = urand(90, 110);
-            opponentDamage =
-                opponentBaseDamage *
-                int32(opponentVariancePct) /
-                100;
+                    state.OpponentRawPower,
+                    true,
+                    state.OpponentCritChance);
 
-            if (opponentCritical)
-                opponentDamage = opponentDamage * 3 / 2;
+            opponentBaseDamage = damage.BaseDamage;
+            opponentVariancePct = damage.VariancePct;
+            opponentCritChance = damage.CritChance;
+            opponentCritRoll = damage.CritRoll;
+            opponentCritical = damage.Critical;
+            opponentDamage = damage.Damage;
 
             state.PlayerHealth =
                 std::max<int32>(
@@ -1474,9 +1498,14 @@ void WorldSession::HandlePetBattleInput(WorldPackets::BattlePet::PetBattleInput&
     {
         bool const forcedPoisonMiss =
             state.ForceNextPoisonTickMiss;
+        bool const forcedPoisonMinVariance =
+            state.ForceNextPoisonTickMinVariance;
 
         if (forcedPoisonMiss)
             state.ForceNextPoisonTickMiss = false;
+
+        if (forcedPoisonMinVariance)
+            state.ForceNextPoisonTickMinVariance = false;
 
         // PB-EXP-011 periodic accuracy resolution. Aura duration advances
         // on every attempted tick, including misses.
@@ -1492,10 +1521,18 @@ void WorldSession::HandlePetBattleInput(WorldPackets::BattlePet::PetBattleInput&
 
         if (!poisonMissed)
         {
-            poisonTickDamage =
-                CalculatePetBattleDirectDamage(
+            PetBattleDamageResolution const damage =
+                ResolvePetBattleDamage(
                     state.OpponentPoisonBaseDamage,
-                    state.PlayerRawPower);
+                    state.PlayerRawPower,
+                    false,
+                    0,
+                    false,
+                    forcedPoisonMinVariance ? 90 : 0);
+
+            poisonTickBaseDamage = damage.BaseDamage;
+            poisonVariancePct = damage.VariancePct;
+            poisonTickDamage = damage.Damage;
 
             state.OpponentHealth =
                 std::max<int32>(
@@ -1533,7 +1570,7 @@ void WorldSession::HandlePetBattleInput(WorldPackets::BattlePet::PetBattleInput&
         roundResult.MsgData.Effects.push_back(poisonTick);
 
         TC_LOG_ERROR("network.opcode",
-            "Pet battle PB-EXP-011 poison tick resolved: player={}, baseAccuracy={}, accuracyModifier={}, hitChance={}, hitRoll={}, forcedMiss={}, missed={}, damage={}, opponentHealth={}, auraInstance={}, roundsRemaining={}, currentRound={}",
+            "Pet battle PB-EXP-015 poison tick resolved: player={}, baseAccuracy={}, accuracyModifier={}, hitChance={}, hitRoll={}, forcedMiss={}, missed={}, baseDamage={}, variancePct={}, forcedMinVariance={}, damage={}, opponentHealth={}, auraInstance={}, roundsRemaining={}, currentRound={}",
             _player->GetGUID().ToString(),
             state.OpponentPoisonAccuracy,
             state.PlayerAccuracy,
@@ -1541,11 +1578,26 @@ void WorldSession::HandlePetBattleInput(WorldPackets::BattlePet::PetBattleInput&
             poisonHitRoll,
             forcedPoisonMiss,
             poisonMissed,
+            poisonTickBaseDamage,
+            poisonVariancePct,
+            forcedPoisonMinVariance,
             poisonTickDamage,
             state.OpponentHealth,
             state.OpponentPoisonAuraInstanceID,
             state.OpponentPoisonRoundsRemaining,
             state.OpponentPoisonCurrentRound);
+
+        if (forcedPoisonMinVariance)
+        {
+            TC_LOG_ERROR("network.opcode",
+                "PB-EXP-015 minimum poison variance emitted: player={}, baseDamage={}, variancePct={}, missed={}, damage={}, opponentHealth={}",
+                _player->GetGUID().ToString(),
+                poisonTickBaseDamage,
+                poisonVariancePct,
+                poisonMissed,
+                poisonTickDamage,
+                state.OpponentHealth);
+        }
 
         poisonExpired =
             state.OpponentPoisonRoundsRemaining == 0;
@@ -1612,7 +1664,7 @@ void WorldSession::HandlePetBattleInput(WorldPackets::BattlePet::PetBattleInput&
     SendPacket(roundResult.Write());
 
     TC_LOG_ERROR("network.opcode",
-        "Pet battle PB-EXP-010 accuracy-resolved round sent: player={}, clientRound={}, serverRound={}, speedsTied={}, speedTieRoll={}, playerActsFirst={}, playerSpeed={}, opponentSpeed={}, playerAbility={}, playerTurn={}, directEffect={}, directBase={}, playerBaseAccuracy={}, playerAccuracyModifier={}, playerHitChance={}, playerHitRoll={}, playerMissed={}, playerCritChance={}, playerCritRoll={}, playerCritical={}, playerBaseDamage={}, playerVariancePct={}, directDamage={}, appliesAura={}, auraApplyEffect={}, auraInstance={}, auraAbility={}, auraPeriodicEffect={}, auraBase={}, auraTickDamage={}, auraRoundsRemaining={}, auraCurrentRound={}, auraApplied={}, auraExpired={}, opponentAbility={}, opponentEffect={}, opponentBaseAccuracy={}, opponentAccuracyModifier={}, opponentHitChance={}, opponentHitRoll={}, opponentMissed={}, opponentCritChance={}, opponentCritRoll={}, opponentCritical={}, opponentBaseDamage={}, opponentVariancePct={}, opponentDamage={}, playerHealthBefore={}, playerHealthAfter={}, opponentHealthBefore={}, opponentHealthAfter={}, lethal={}, finalizing={}",
+        "Pet battle PB-EXP-010 accuracy-resolved round sent: player={}, clientRound={}, serverRound={}, speedsTied={}, speedTieRoll={}, playerActsFirst={}, playerSpeed={}, opponentSpeed={}, playerAbility={}, playerTurn={}, directEffect={}, directBase={}, playerBaseAccuracy={}, playerAccuracyModifier={}, playerHitChance={}, playerHitRoll={}, playerMissed={}, playerCritChance={}, playerCritRoll={}, playerCritical={}, playerBaseDamage={}, playerVariancePct={}, directDamage={}, appliesAura={}, auraApplyEffect={}, auraInstance={}, auraAbility={}, auraPeriodicEffect={}, auraBase={}, auraTickBaseDamage={}, auraVariancePct={}, auraTickDamage={}, auraRoundsRemaining={}, auraCurrentRound={}, auraApplied={}, auraExpired={}, opponentAbility={}, opponentEffect={}, opponentBaseAccuracy={}, opponentAccuracyModifier={}, opponentHitChance={}, opponentHitRoll={}, opponentMissed={}, opponentCritChance={}, opponentCritRoll={}, opponentCritical={}, opponentBaseDamage={}, opponentVariancePct={}, opponentDamage={}, playerHealthBefore={}, playerHealthAfter={}, opponentHealthBefore={}, opponentHealthAfter={}, lethal={}, finalizing={}",
         _player->GetGUID().ToString(),
         packet.Round,
         state.Round,
@@ -1642,6 +1694,8 @@ void WorldSession::HandlePetBattleInput(WorldPackets::BattlePet::PetBattleInput&
         state.OpponentPoisonAbilityID,
         state.OpponentPoisonEffectID,
         state.OpponentPoisonBaseDamage,
+        poisonTickBaseDamage,
+        poisonVariancePct,
         poisonTickDamage,
         state.OpponentPoisonRoundsRemaining,
         state.OpponentPoisonCurrentRound,

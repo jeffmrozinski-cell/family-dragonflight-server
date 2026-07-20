@@ -203,6 +203,7 @@ void WorldSession::HandleGossipHelloOpcode(WorldPackets::NPC::Hello& packet)
             AddGossipItemFor(_player, GossipOptionNpc::None, "Start forced-poison-tick-miss test.", GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 107);
             AddGossipItemFor(_player, GossipOptionNpc::None, "Start forced-critical pet-battle test.", GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 108);
             AddGossipItemFor(_player, GossipOptionNpc::None, "Start maximum-variance pet-battle test.", GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 109);
+            AddGossipItemFor(_player, GossipOptionNpc::None, "Start minimum-poison-variance test.", GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 110);
             AddGossipItemFor(_player, GossipOptionNpc::None, "Log runtime DB2 pet abilities.", GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 105);
             AddGossipItemFor(_player, GossipOptionNpc::None, "Reset pet-battle test state.", GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 101);
             AddGossipItemFor(_player, GossipOptionNpc::None, "Log current pet-battle test state.", GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 102);
@@ -539,7 +540,8 @@ void WorldSession::HandleGossipSelectOptionOpcode(WorldPackets::NPC::GossipSelec
          gossipMenuItem->Action == GOSSIP_ACTION_INFO_DEF + 106 ||
          gossipMenuItem->Action == GOSSIP_ACTION_INFO_DEF + 107 ||
          gossipMenuItem->Action == GOSSIP_ACTION_INFO_DEF + 108 ||
-         gossipMenuItem->Action == GOSSIP_ACTION_INFO_DEF + 109))
+         gossipMenuItem->Action == GOSSIP_ACTION_INFO_DEF + 109 ||
+         gossipMenuItem->Action == GOSSIP_ACTION_INFO_DEF + 110))
     {
         bool const forcePlayerMiss =
             gossipMenuItem->Action ==
@@ -553,6 +555,9 @@ void WorldSession::HandleGossipSelectOptionOpcode(WorldPackets::NPC::GossipSelec
         bool const forcePlayerMaxVariance =
             gossipMenuItem->Action ==
                 GOSSIP_ACTION_INFO_DEF + 109;
+        bool const forcePoisonMinVariance =
+            gossipMenuItem->Action ==
+                GOSSIP_ACTION_INFO_DEF + 110;
 
         PetBattleTestState const& existingState = GetPetBattleTestState();
 
@@ -575,7 +580,9 @@ void WorldSession::HandleGossipSelectOptionOpcode(WorldPackets::NPC::GossipSelec
                         "audrey_forced_critical_start" :
                         (forcePlayerMaxVariance ?
                             "audrey_maximum_variance_start" :
-                            "audrey_direct_start"))));
+                            (forcePoisonMinVariance ?
+                                "audrey_minimum_poison_variance_start" :
+                                "audrey_direct_start")))));
 
         float const battleFacing = _player->GetOrientation();
         float const axisX = std::cos(battleFacing);
@@ -652,7 +659,9 @@ void WorldSession::HandleGossipSelectOptionOpcode(WorldPackets::NPC::GossipSelec
                     "PB-EXP-011" :
                     (forcePlayerCritical ?
                         "PB-EXP-012" :
-                        (forcePlayerMaxVariance ? "PB-EXP-014" : "PB-EXP-002"))));
+                        (forcePlayerMaxVariance ?
+                            "PB-EXP-014" :
+                            (forcePoisonMinVariance ? "PB-EXP-015" : "PB-EXP-002")))));
 
         if (forcePlayerMiss)
         {
@@ -683,6 +692,14 @@ void WorldSession::HandleGossipSelectOptionOpcode(WorldPackets::NPC::GossipSelec
             GetPetBattleTestState().ForceNextPlayerMaxVariance = true;
             TC_LOG_ERROR("network.opcode",
                 "PB-EXP-014 maximum variance armed: player={}, variancePct=110, suppressNaturalCrit=true",
+                _player->GetGUID().ToString());
+        }
+
+        if (forcePoisonMinVariance)
+        {
+            GetPetBattleTestState().ForceNextPoisonTickMinVariance = true;
+            TC_LOG_ERROR("network.opcode",
+                "PB-EXP-015 minimum poison variance armed: player={}, variancePct=90, expectedTick=6",
                 _player->GetGUID().ToString());
         }
 

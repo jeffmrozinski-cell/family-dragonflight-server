@@ -1331,3 +1331,118 @@ The following remain separate work:
 - Dodge modifiers
 - Level-difference accuracy penalties
 - Broader combat-state modifiers
+## PB-EXP-015 and Shared Damage Resolution
+
+### PB-EXP-015: periodic poison variance
+
+Periodic poison ticks now use the same `90-110%` damage variance range as direct damage.
+
+The current Poison Fang fixture resolves:
+
+- Effect base damage: `5`
+- Power-scaled base damage: `7`
+- Final tick damage after variance: `6` or `7`
+
+Audrey action `+110` starts a deterministic minimum-poison-variance regression.
+
+The first successful poison tick:
+
+- Forces variance to `90%`.
+- Produces exactly `6` damage from a power-scaled base of `7`.
+- Consumes the one-shot minimum-variance state.
+- Leaves later poison ticks on normal random variance.
+
+A confirmed run produced:
+
+- Forced `90%` tick: `6`
+- Natural `97%` tick: `6`
+- Natural `110%` tick: `7`
+- Natural `92%` tick: `6`
+
+Aura duration continued to advance once per attempted tick.
+
+### Shared damage resolver
+
+Direct player attacks, direct opponent attacks, and periodic poison ticks now use one shared damage calculation pipeline.
+
+`ResolvePetBattleDamage` owns:
+
+1. Power scaling
+2. Damage variance
+3. Optional critical eligibility
+4. Natural critical rolls
+5. Forced critical handling
+6. Forced variance handling
+7. Critical multiplication
+8. Integer rounding order
+
+The resolver returns structured diagnostics:
+
+- Power-scaled base damage
+- Variance percentage
+- Critical chance
+- Critical roll
+- Critical result
+- Final damage
+
+Effect-specific code still owns:
+
+- Accuracy and miss resolution
+- Health application
+- Packet construction
+- Miss, critical, and lethal flags
+- Aura ownership
+- Aura duration
+- Turn ordering
+- Battle finalization
+
+This separation prevents the core damage formula from being reimplemented for every damaging ability while preserving different effect behaviors.
+
+### Current resolver behavior
+
+Direct damage calls enable criticals.
+
+Periodic poison currently calls the resolver with criticals disabled.
+
+Variance is applied before the critical multiplier:
+
+`floor(powerScaledDamage * variancePercent / 100) * 3 / 2`
+
+when the result is critical.
+
+Forced regression controls remain available:
+
+- `+106`: forced player direct miss
+- `+107`: forced poison tick miss
+- `+108`: forced player direct critical
+- `+109`: forced player maximum direct variance
+- `+110`: forced minimum poison variance
+
+### Verified lifecycle behavior
+
+The shared resolver refactor preserved:
+
+- Player and opponent direct variance
+- Player and opponent natural criticals
+- Forced critical behavior
+- Deterministic direct maximum variance
+- Deterministic poison minimum variance
+- Periodic aura duration
+- Lethal action suppression
+- Victory and defeat finalization
+- Exact player-position restoration
+
+If the first action defeats the opposing pet, later direct and periodic actions are correctly suppressed.
+
+### Deferred follow-up
+
+The following remain separate work:
+
+- Determine whether periodic effects may critically strike
+- Family strong and weak modifiers
+- Dodge modifiers
+- Level-difference accuracy penalties
+- Damage buffs and debuffs
+- Healing resolution
+- Percent-health and fixed-damage effects
+- Generic effect dispatch beyond the current direct and poison fixtures

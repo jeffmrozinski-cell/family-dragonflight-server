@@ -201,6 +201,7 @@ void WorldSession::HandleGossipHelloOpcode(WorldPackets::NPC::Hello& packet)
             AddGossipItemFor(_player, GossipOptionNpc::None, "Start direct pet-battle test.", GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 104);
             AddGossipItemFor(_player, GossipOptionNpc::None, "Start forced-miss pet-battle test.", GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 106);
             AddGossipItemFor(_player, GossipOptionNpc::None, "Start forced-poison-tick-miss test.", GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 107);
+            AddGossipItemFor(_player, GossipOptionNpc::None, "Start forced-critical pet-battle test.", GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 108);
             AddGossipItemFor(_player, GossipOptionNpc::None, "Log runtime DB2 pet abilities.", GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 105);
             AddGossipItemFor(_player, GossipOptionNpc::None, "Reset pet-battle test state.", GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 101);
             AddGossipItemFor(_player, GossipOptionNpc::None, "Log current pet-battle test state.", GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 102);
@@ -535,7 +536,8 @@ void WorldSession::HandleGossipSelectOptionOpcode(WorldPackets::NPC::GossipSelec
         gossipMenuItem->Sender == GOSSIP_SENDER_MAIN &&
         (gossipMenuItem->Action == GOSSIP_ACTION_INFO_DEF + 104 ||
          gossipMenuItem->Action == GOSSIP_ACTION_INFO_DEF + 106 ||
-         gossipMenuItem->Action == GOSSIP_ACTION_INFO_DEF + 107))
+         gossipMenuItem->Action == GOSSIP_ACTION_INFO_DEF + 107 ||
+         gossipMenuItem->Action == GOSSIP_ACTION_INFO_DEF + 108))
     {
         bool const forcePlayerMiss =
             gossipMenuItem->Action ==
@@ -543,6 +545,9 @@ void WorldSession::HandleGossipSelectOptionOpcode(WorldPackets::NPC::GossipSelec
         bool const forcePoisonTickMiss =
             gossipMenuItem->Action ==
                 GOSSIP_ACTION_INFO_DEF + 107;
+        bool const forcePlayerCritical =
+            gossipMenuItem->Action ==
+                GOSSIP_ACTION_INFO_DEF + 108;
 
         PetBattleTestState const& existingState = GetPetBattleTestState();
 
@@ -561,7 +566,9 @@ void WorldSession::HandleGossipSelectOptionOpcode(WorldPackets::NPC::GossipSelec
                 "audrey_forced_miss_start" :
                 (forcePoisonTickMiss ?
                     "audrey_forced_poison_tick_miss_start" :
-                    "audrey_direct_start"));
+                    (forcePlayerCritical ?
+                        "audrey_forced_critical_start" :
+                        "audrey_direct_start")));
 
         float const battleFacing = _player->GetOrientation();
         float const axisX = std::cos(battleFacing);
@@ -634,7 +641,9 @@ void WorldSession::HandleGossipSelectOptionOpcode(WorldPackets::NPC::GossipSelec
             ObjectGuid::Empty,
             forcePlayerMiss ?
                 "PB-EXP-009" :
-                (forcePoisonTickMiss ? "PB-EXP-011" : "PB-EXP-002"));
+                (forcePoisonTickMiss ?
+                    "PB-EXP-011" :
+                    (forcePlayerCritical ? "PB-EXP-012" : "PB-EXP-002")));
 
         if (forcePlayerMiss)
         {
@@ -649,6 +658,14 @@ void WorldSession::HandleGossipSelectOptionOpcode(WorldPackets::NPC::GossipSelec
             GetPetBattleTestState().ForceNextPoisonTickMiss = true;
             TC_LOG_ERROR("network.opcode",
                 "PB-EXP-011 forced poison tick miss armed: player={}, flag=0x0002",
+                _player->GetGUID().ToString());
+        }
+
+        if (forcePlayerCritical)
+        {
+            GetPetBattleTestState().ForceNextPlayerCritical = true;
+            TC_LOG_ERROR("network.opcode",
+                "PB-EXP-012 forced critical armed: player={}, flag=0x0004, multiplier=2",
                 _player->GetGUID().ToString());
         }
 

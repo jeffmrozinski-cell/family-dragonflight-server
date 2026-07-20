@@ -1166,3 +1166,80 @@ The following remain separate protocol and combat-formula work:
 - Periodic damage variance
 - Dodge modifiers and level-difference accuracy penalties
 - Family strong/weak damage flags and modifiers
+## PB-EXP-012 and PB-EXP-013: Critical Hit Resolution
+
+### Grounded Dragonflight critical contract
+
+The Dragonflight 10.2.7 client correctly interprets pet-battle effect flag `0x0004` as a critical hit.
+
+Confirmed behavior:
+
+- The client visibly presents the attack as critical.
+- Critical direct damage is doubled.
+- Bite deals `60` instead of its normal `30`.
+- The effect target health matches the doubled damage.
+- The round remains synchronized.
+- Later non-critical attacks return to normal damage.
+- Finalization and exact player-position restoration remain healthy.
+
+### PB-EXP-012: forced critical regression
+
+Audrey action `+108` starts a direct battle with a one-shot forced player critical.
+
+The first successful player direct attack:
+
+- Uses effect flag `0x0004`.
+- Doubles final direct damage.
+- Consumes the one-shot forced-critical state.
+- Returns to normal critical resolution on later attacks.
+
+Misses take precedence over criticals. A missed attack cannot also be critical.
+
+When a critical attack is lethal, the packet combines:
+
+- Critical flag `0x0004`
+- Lethal hit flag `0x1000`
+
+### PB-EXP-013: natural direct criticals
+
+Natural critical rolls now resolve independently for player and opponent direct attacks.
+
+Resolution:
+
+- Crit chance comes from each active pet's stored critical-chance state.
+- The chance is clamped to `0-100`.
+- Roll `urand(1, 100)`.
+- A successful hit is critical when the roll is less than or equal to the clamped crit chance.
+- Critical direct damage is multiplied by `2`.
+- Critical effects use flag `0x0004`.
+- Misses remain authoritative and suppress critical resolution.
+
+The current test fixture exposes:
+
+- Player crit chance: `5`
+- Opponent crit chance: `5`
+
+This is a protocol fixture, not a final balance decision. A 5% chance means roughly one critical per twenty successful attacks on average, so many short battles will have none.
+
+### Verified natural critical sequence
+
+A confirmed normal direct battle produced:
+
+1. Player crit chance `5`, roll `46`: no critical, `30` damage.
+2. Player crit chance `5`, roll `4`: critical, `60` damage.
+3. Player crit chance `5`, roll `6`: no critical, `30` damage.
+4. Opponent crit rolls were also evaluated independently and remained non-critical in that run.
+5. Battle input and finalization remained synchronized.
+
+### Deferred follow-up
+
+The following remain separate combat-formula work:
+
+- Periodic critical eligibility
+- Periodic critical chance and flags
+- Direct damage variance
+- Periodic damage variance
+- Family strong and weak modifiers
+- Dodge modifiers
+- Level-difference accuracy penalties
+- Final balancing of baseline critical chances

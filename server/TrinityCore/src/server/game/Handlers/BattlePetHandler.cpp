@@ -1192,6 +1192,12 @@ void WorldSession::HandlePetBattleInput(WorldPackets::BattlePet::PetBattleInput&
     int32 playerHitChance = 0;
     uint32 playerHitRoll = 0;
     bool playerMissed = false;
+    int32 playerCritChance = 0;
+    uint32 playerCritRoll = 0;
+    bool playerCritical = false;
+    int32 opponentCritChance = 0;
+    uint32 opponentCritRoll = 0;
+    bool opponentCritical = false;
     int32 opponentHitChance = 0;
     uint32 opponentHitRoll = 0;
     bool opponentMissed = false;
@@ -1219,9 +1225,14 @@ void WorldSession::HandlePetBattleInput(WorldPackets::BattlePet::PetBattleInput&
     {
         bool const forcedPlayerMiss =
             state.ForceNextPlayerMiss;
+        bool const forcedPlayerCritical =
+            state.ForceNextPlayerCritical;
 
         if (forcedPlayerMiss)
             state.ForceNextPlayerMiss = false;
+
+        if (forcedPlayerCritical)
+            state.ForceNextPlayerCritical = false;
 
         // PB-EXP-010 direct accuracy resolution.
         playerHitChance = std::clamp<int32>(
@@ -1234,12 +1245,27 @@ void WorldSession::HandlePetBattleInput(WorldPackets::BattlePet::PetBattleInput&
             forcedPlayerMiss ||
             playerHitRoll > uint32(playerHitChance);
 
+        // PB-EXP-013 natural direct critical resolution.
+        // Misses take precedence over both natural and forced criticals.
+        playerCritChance = std::clamp<int32>(
+            state.PlayerCritChance,
+            0,
+            100);
+        playerCritRoll = urand(1, 100);
+        playerCritical =
+            !playerMissed &&
+            (forcedPlayerCritical ||
+             playerCritRoll <= uint32(playerCritChance));
+
         if (!playerMissed)
         {
             playerDamage =
                 CalculatePetBattleDirectDamage(
                     playerAbility.DirectBaseDamage,
                     state.PlayerRawPower);
+
+            if (playerCritical)
+                playerDamage *= 2;
 
             state.OpponentHealth =
                 std::max<int32>(
@@ -1255,9 +1281,9 @@ void WorldSession::HandlePetBattleInput(WorldPackets::BattlePet::PetBattleInput&
         playerAttack.Flags =
             playerMissed ?
                 uint16(0x0002) :
-                (lethalRound ?
-                    uint16(0x1000) :
-                    uint16(0));
+                uint16(
+                    (playerCritical ? 0x0004 : 0x0000) |
+                    (lethalRound ? 0x1000 : 0x0000));
         playerAttack.SourceAuraInstanceID = 0;
         playerAttack.TurnInstanceID = nextTurnInstanceID++;
         playerAttack.EffectType = 0;
@@ -1281,6 +1307,20 @@ void WorldSession::HandlePetBattleInput(WorldPackets::BattlePet::PetBattleInput&
                 _player->GetGUID().ToString(),
                 playerAbility.AbilityID,
                 playerAbility.DirectEffectID,
+                state.OpponentHealth);
+        }
+
+        if (forcedPlayerCritical)
+        {
+            TC_LOG_ERROR("network.opcode",
+                "PB-EXP-012 forced critical emitted: player={}, ability={}, effect={}, missed={}, critical={}, damage={}, flags=0x{:04X}, opponentHealth={}",
+                _player->GetGUID().ToString(),
+                playerAbility.AbilityID,
+                playerAbility.DirectEffectID,
+                playerMissed,
+                playerCritical,
+                playerDamage,
+                playerAttack.Flags,
                 state.OpponentHealth);
         }
 
@@ -1322,12 +1362,24 @@ void WorldSession::HandlePetBattleInput(WorldPackets::BattlePet::PetBattleInput&
         opponentMissed =
             opponentHitRoll > uint32(opponentHitChance);
 
+        opponentCritChance = std::clamp<int32>(
+            state.OpponentCritChance,
+            0,
+            100);
+        opponentCritRoll = urand(1, 100);
+        opponentCritical =
+            !opponentMissed &&
+            opponentCritRoll <= uint32(opponentCritChance);
+
         if (!opponentMissed)
         {
             opponentDamage =
                 CalculatePetBattleDirectDamage(
                     opponentAbility.DirectBaseDamage,
                     state.OpponentRawPower);
+
+            if (opponentCritical)
+                opponentDamage *= 2;
 
             state.PlayerHealth =
                 std::max<int32>(
@@ -1341,9 +1393,9 @@ void WorldSession::HandlePetBattleInput(WorldPackets::BattlePet::PetBattleInput&
         opponentAttack.Flags =
             opponentMissed ?
                 uint16(0x0002) :
-                (state.PlayerHealth == 0 ?
-                    uint16(0x1000) :
-                    uint16(0));
+                uint16(
+                    (opponentCritical ? 0x0004 : 0x0000) |
+                    (state.PlayerHealth == 0 ? 0x1000 : 0x0000));
         opponentAttack.SourceAuraInstanceID = 0;
         opponentAttack.TurnInstanceID = nextTurnInstanceID++;
         opponentAttack.EffectType = 0;
@@ -1521,7 +1573,7 @@ void WorldSession::HandlePetBattleInput(WorldPackets::BattlePet::PetBattleInput&
     SendPacket(roundResult.Write());
 
     TC_LOG_ERROR("network.opcode",
-        "Pet battle PB-EXP-010 accuracy-resolved round sent: player={}, clientRound={}, serverRound={}, speedsTied={}, speedTieRoll={}, playerActsFirst={}, playerSpeed={}, opponentSpeed={}, playerAbility={}, playerTurn={}, directEffect={}, directBase={}, playerBaseAccuracy={}, playerAccuracyModifier={}, playerHitChance={}, playerHitRoll={}, playerMissed={}, directDamage={}, appliesAura={}, auraApplyEffect={}, auraInstance={}, auraAbility={}, auraPeriodicEffect={}, auraBase={}, auraTickDamage={}, auraRoundsRemaining={}, auraCurrentRound={}, auraApplied={}, auraExpired={}, opponentAbility={}, opponentEffect={}, opponentBaseAccuracy={}, opponentAccuracyModifier={}, opponentHitChance={}, opponentHitRoll={}, opponentMissed={}, opponentDamage={}, playerHealthBefore={}, playerHealthAfter={}, opponentHealthBefore={}, opponentHealthAfter={}, lethal={}, finalizing={}",
+        "Pet battle PB-EXP-010 accuracy-resolved round sent: player={}, clientRound={}, serverRound={}, speedsTied={}, speedTieRoll={}, playerActsFirst={}, playerSpeed={}, opponentSpeed={}, playerAbility={}, playerTurn={}, directEffect={}, directBase={}, playerBaseAccuracy={}, playerAccuracyModifier={}, playerHitChance={}, playerHitRoll={}, playerMissed={}, playerCritChance={}, playerCritRoll={}, playerCritical={}, directDamage={}, appliesAura={}, auraApplyEffect={}, auraInstance={}, auraAbility={}, auraPeriodicEffect={}, auraBase={}, auraTickDamage={}, auraRoundsRemaining={}, auraCurrentRound={}, auraApplied={}, auraExpired={}, opponentAbility={}, opponentEffect={}, opponentBaseAccuracy={}, opponentAccuracyModifier={}, opponentHitChance={}, opponentHitRoll={}, opponentMissed={}, opponentCritChance={}, opponentCritRoll={}, opponentCritical={}, opponentDamage={}, playerHealthBefore={}, playerHealthAfter={}, opponentHealthBefore={}, opponentHealthAfter={}, lethal={}, finalizing={}",
         _player->GetGUID().ToString(),
         packet.Round,
         state.Round,
@@ -1539,6 +1591,9 @@ void WorldSession::HandlePetBattleInput(WorldPackets::BattlePet::PetBattleInput&
         playerHitChance,
         playerHitRoll,
         playerMissed,
+        playerCritChance,
+        playerCritRoll,
+        playerCritical,
         playerDamage,
         playerAbility.AppliesPeriodicAura,
         playerAbility.AuraApplyEffectID,
@@ -1558,6 +1613,9 @@ void WorldSession::HandlePetBattleInput(WorldPackets::BattlePet::PetBattleInput&
         opponentHitChance,
         opponentHitRoll,
         opponentMissed,
+        opponentCritChance,
+        opponentCritRoll,
+        opponentCritical,
         opponentDamage,
         playerHealthBefore,
         state.PlayerHealth,

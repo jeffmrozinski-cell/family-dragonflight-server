@@ -489,7 +489,8 @@ namespace
         roundResult.MsgData.Effects.push_back(packetEffect);
 
         return packetEffect.Flags;
-    }}
+    }
+}
 
 void WorldSession::HandlePetBattleRequestWild(
     WorldPackets::BattlePet::PetBattleRequestWild& packet)

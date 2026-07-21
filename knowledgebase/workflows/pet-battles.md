@@ -1593,3 +1593,69 @@ The following remain separate work:
 - Family modifiers
 - Dodge and level-based accuracy
 - Stuns, swaps, shields, and weather
+## PB-EXP-017A: Shared Damage Packet Emission
+
+Player direct damage, opponent direct damage, and periodic damage previously built equivalent pet-health packet effects independently.
+
+PB-EXP-017A introduces `AppendPetBattleHealthEffect` as the shared packet-construction path.
+
+The helper owns:
+
+- Ability effect ID
+- Miss flag `0x0002`
+- Critical flag `0x0004`
+- Lethal flag `0x1000`
+- Source aura instance ID
+- Turn instance ID allocation
+- Caster PBOID
+- Target pet index
+- Target health
+- Common pet-health target construction
+
+The helper returns the emitted flags for diagnostics that need to verify the exact packet bitmask.
+
+### Callers
+
+The shared emitter is now used by:
+
+- Player direct damage
+- Opponent direct damage
+- Periodic damage ticks
+
+Death-state packet construction remains separate because it emits a state target rather than a pet-health target.
+
+### Preserved behavior
+
+The refactor preserved:
+
+- Player direct effect IDs
+- Opponent direct effect IDs
+- Periodic effect `622`
+- Periodic aura instance ID
+- Player and opponent caster/target PBOIDs
+- Miss, critical, and lethal flag composition
+- Turn-instance ordering
+- Embedded target health
+- Lethal action suppression
+- Final acknowledgement
+- State cleanup
+- Exact player-position restoration
+
+### Source cleanup
+
+PB-EXP-017A also repaired two malformed boundaries left by earlier scripted transforms:
+
+- The anonymous namespace now closes on separate, correctly formatted braces.
+- `PetBattleTestState` now closes on a separate line after `OpponentPeriodicAura`.
+
+### Architecture boundary
+
+PB-EXP-017A centralizes only packet emission for pet-health effects.
+
+It does not yet:
+
+- Iterate all resolved ability effects during execution
+- Dispatch multiple effects of the same type
+- Remove the direct-effect requirement
+- Support multiple simultaneous periodic auras
+- Generalize death-state or non-health packet targets

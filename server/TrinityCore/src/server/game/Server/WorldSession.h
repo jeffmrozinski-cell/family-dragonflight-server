@@ -1115,7 +1115,8 @@ class TC_GAME_API WorldSession
             };
 
             uint32 NextAuraInstanceID = 1;
-            PetBattlePeriodicAuraState OpponentPeriodicAura;        };
+            PetBattlePeriodicAuraState OpponentPeriodicAura;
+        };
 
         void QueuePacket(WorldPacket* new_packet);
         void BeginPetBattleOpcodeTrace(uint32 durationSeconds);

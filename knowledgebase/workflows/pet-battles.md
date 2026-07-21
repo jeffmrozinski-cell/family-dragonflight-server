@@ -1446,3 +1446,150 @@ The following remain separate work:
 - Healing resolution
 - Percent-health and fixed-damage effects
 - Generic effect dispatch beyond the current direct and poison fixtures
+## PB-EXP-016: Generic Effect Resolution
+
+### PB-EXP-016A: generic periodic-aura state
+
+The pet-battle session state no longer stores poison-specific periodic fields.
+
+The previous fields:
+
+- `OpponentPoisonAuraInstanceID`
+- `OpponentPoisonAbilityID`
+- `OpponentPoisonEffectID`
+- `OpponentPoisonStateID`
+- `OpponentPoisonBaseDamage`
+- `OpponentPoisonAccuracy`
+- `OpponentPoisonRoundsRemaining`
+- `OpponentPoisonCurrentRound`
+
+were replaced with one generic `PetBattlePeriodicAuraState`.
+
+The generic record stores:
+
+- Aura instance ID
+- Aura ability ID
+- Periodic effect ID
+- State ID
+- Base damage
+- Accuracy
+- Rounds remaining
+- Current round
+
+It also owns:
+
+- `IsActive()`
+- `Clear()`
+
+The current Poison Fang fixture uses this generic record without behavior changes.
+
+### PB-EXP-016B: ordered resolved-effect list
+
+`PetBattleResolvedAbility` no longer exposes fixed direct-damage and periodic-aura member fields.
+
+Each resolved ability now contains an ordered list of `PetBattleResolvedEffect` records.
+
+Current supported effect types:
+
+- `DirectDamage`
+- `ApplyPeriodicDamageAura`
+
+A resolved effect may contain:
+
+- Effect type
+- DB2 effect ID
+- DB2 order index
+- Base damage
+- Accuracy
+- Aura ability ID
+- Aura duration
+- Periodic effect ID
+- State ID
+- State value
+
+`FindResolvedEffect` performs typed lookup for execution.
+
+### DB2 resolution behavior
+
+The resolver now iterates through an ability's ordered DB2 effects.
+
+Supported DB2 interpretations are currently:
+
+1. Property `24`, immediate mode:
+   - Resolved as `DirectDamage`
+2. Property `54`, supported periodic-aura application:
+   - Resolves the referenced aura ability
+   - Validates its periodic damage effect
+   - Resolves the aura state marker
+   - Produces `ApplyPeriodicDamageAura`
+
+Unsupported effects reject the ability before consuming the round.
+
+A currently supported cast must still contain direct damage. This remains a temporary execution constraint, not a permanent model limitation.
+
+### Execution behavior
+
+Player and opponent direct attacks now execute from typed `DirectDamage` records.
+
+Poison Fang aura application executes from an `ApplyPeriodicDamageAura` record.
+
+The active periodic tick continues to use:
+
+- Generic periodic-aura state
+- Shared damage resolution
+- Independent accuracy
+- Independent variance
+- Existing packet and lifecycle behavior
+
+Packet emission remains effect-specific in this pass. The change generalizes the resolved ability model and periodic state without combining packet construction into the same refactor.
+
+### Verified regression behavior
+
+The combined PB-EXP-016 changes preserved:
+
+- Bite direct damage
+- Bite animation
+- Opponent Bite
+- Poison Fang direct damage
+- Poison Fang aura application
+- Periodic effect `622`
+- Deterministic first tick of `6`
+- Natural later ticks of `6` or `7`
+- Aura round tracking
+- Lethal action suppression
+- Surrender
+- Final acknowledgement
+- State cleanup
+- Exact player-position restoration
+
+A verified Poison Fang cast resolved:
+
+- Direct effect: `314`
+- Aura application effect: `315`
+- Periodic effect: `622`
+
+### Architecture boundary
+
+PB-EXP-016 separates three concerns:
+
+1. DB2 ability interpretation produces ordered generic effects.
+2. Effect-specific execution applies damage or stores an aura.
+3. Shared damage resolution handles the common formula.
+
+This prevents ordinary damaging abilities from requiring their own fixed fields in the resolved-ability model.
+
+### Deferred follow-up
+
+The following remain separate work:
+
+- Generic effect iteration during execution
+- Generic packet-effect construction
+- Multiple effects of the same type
+- Abilities without direct damage
+- Multiple simultaneous periodic auras
+- Opponent ability selection
+- Healing
+- Buffs and debuffs
+- Family modifiers
+- Dodge and level-based accuracy
+- Stuns, swaps, shields, and weather

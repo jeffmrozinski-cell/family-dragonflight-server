@@ -1091,16 +1091,31 @@ class TC_GAME_API WorldSession
             int32 OpponentRawSpeed = 0;
             int32 OpponentCritChance = 0;
             int32 OpponentAccuracy = 0;
+            struct PetBattlePeriodicAuraState
+            {
+                uint32 InstanceID = 0;
+                uint32 AbilityID = 0;
+                uint32 EffectID = 0;
+                uint32 StateID = 0;
+                int32 BaseDamage = 0;
+                int32 Accuracy = 0;
+                int32 RoundsRemaining = 0;
+                int32 CurrentRound = 0;
+
+                bool IsActive() const
+                {
+                    return InstanceID != 0 &&
+                        RoundsRemaining > 0;
+                }
+
+                void Clear()
+                {
+                    *this = {};
+                }
+            };
+
             uint32 NextAuraInstanceID = 1;
-            uint32 OpponentPoisonAuraInstanceID = 0;
-            uint32 OpponentPoisonAbilityID = 0;
-            uint32 OpponentPoisonEffectID = 0;
-            uint32 OpponentPoisonStateID = 0;
-            int32 OpponentPoisonBaseDamage = 0;
-            int32 OpponentPoisonAccuracy = 0;
-            int32 OpponentPoisonRoundsRemaining = 0;
-            int32 OpponentPoisonCurrentRound = 0;
-        };
+            PetBattlePeriodicAuraState OpponentPeriodicAura;        };
 
         void QueuePacket(WorldPacket* new_packet);
         void BeginPetBattleOpcodeTrace(uint32 durationSeconds);

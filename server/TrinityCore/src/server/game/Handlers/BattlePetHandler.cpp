@@ -136,30 +136,59 @@ void WorldSession::HandleBattlePetUpdateNotify(WorldPackets::BattlePet::BattlePe
 
 namespace
 {
+    enum class PetBattleResolvedEffectType : uint8
+    {
+        DirectDamage,
+        ApplyPeriodicDamageAura
+    };
+
+    struct PetBattleResolvedEffect
+    {
+        PetBattleResolvedEffectType Type =
+            PetBattleResolvedEffectType::DirectDamage;
+        uint32 EffectID = 0;
+        int32 OrderIndex = 0;
+        int32 BaseDamage = 0;
+        int32 Accuracy = 0;
+        uint32 AuraAbilityID = 0;
+        int32 AuraDuration = 0;
+        uint32 PeriodicEffectID = 0;
+        uint32 StateID = 0;
+        int32 StateValue = 0;
+    };
+
     struct PetBattleResolvedAbility
     {
         uint32 AbilityID = 0;
         uint32 TurnID = 0;
-        uint32 DirectEffectID = 0;
-        int32 DirectBaseDamage = 0;
-        int32 DirectAccuracy = 0;
-
-        bool AppliesPeriodicAura = false;
-        uint32 AuraApplyEffectID = 0;
-        uint32 AuraAbilityID = 0;
-        int32 AuraDuration = 0;
-        uint32 AuraPeriodicEffectID = 0;
-        int32 AuraBaseDamage = 0;
-        int32 AuraAccuracy = 0;
-        uint32 AuraStateID = 0;
-        int32 AuraStateValue = 0;
+        std::vector<PetBattleResolvedEffect> Effects;
     };
+
+    PetBattleResolvedEffect const* FindResolvedEffect(
+        PetBattleResolvedAbility const& ability,
+        PetBattleResolvedEffectType type)
+    {
+        auto const itr = std::find_if(
+            ability.Effects.begin(),
+            ability.Effects.end(),
+            [type](PetBattleResolvedEffect const& effect)
+            {
+                return effect.Type == type;
+            });
+
+        return itr != ability.Effects.end() ?
+            &*itr :
+            nullptr;
+    }
 
     bool ResolvePetBattleAbility(
         uint32 abilityID,
         PetBattleResolvedAbility& result,
         std::string& rejectionReason)
     {
+        result = {};
+        result.AbilityID = abilityID;
+
         std::vector<BattlePetAbilityTurnEntry const*> turns;
 
         for (BattlePetAbilityTurnEntry const* turn :
@@ -198,6 +227,8 @@ namespace
             return false;
         }
 
+        result.TurnID = turn->ID;
+
         std::vector<BattlePetAbilityEffectEntry const*> effects;
 
         for (BattlePetAbilityEffectEntry const* effect :
@@ -222,140 +253,149 @@ namespace
                 return left->ID < right->ID;
             });
 
-        if (effects.size() != 1 && effects.size() != 2)
+        if (effects.empty())
         {
-            rejectionReason =
-                "only direct damage or direct damage plus one aura is supported";
+            rejectionReason = "ability has no effects";
             return false;
         }
 
-        BattlePetAbilityEffectEntry const* directEffect =
-            effects.front();
-
-        if (directEffect->BattlePetEffectPropertiesID != 24 ||
-            directEffect->Param[2] != 0 ||
-            directEffect->Param[0] <= 0 ||
-            directEffect->Param[1] <= 0)
+        for (BattlePetAbilityEffectEntry const* effect : effects)
         {
-            rejectionReason =
-                "first effect is not supported immediate direct damage";
-            return false;
-        }
-
-        result.AbilityID = abilityID;
-        result.TurnID = turn->ID;
-        result.DirectEffectID = directEffect->ID;
-        result.DirectBaseDamage = directEffect->Param[0];
-        result.DirectAccuracy = directEffect->Param[1];
-
-        if (effects.size() == 1)
-            return true;
-
-        BattlePetAbilityEffectEntry const* auraEffect =
-            effects[1];
-
-        if (auraEffect->BattlePetEffectPropertiesID != 54 ||
-            auraEffect->AuraBattlePetAbilityID == 0 ||
-            auraEffect->Param[0] != 1 ||
-            auraEffect->Param[1] <= 0 ||
-            auraEffect->Param[2] <= 0 ||
-            auraEffect->Param[3] != 0 ||
-            auraEffect->Param[4] != 0 ||
-            auraEffect->Param[5] != 0)
-        {
-            rejectionReason =
-                "second effect is not supported property-54 periodic aura application";
-            return false;
-        }
-
-        std::vector<BattlePetAbilityTurnEntry const*> auraTurns;
-
-        for (BattlePetAbilityTurnEntry const* auraTurn :
-            sBattlePetAbilityTurnStore)
-        {
-            if (auraTurn &&
-                auraTurn->BattlePetAbilityID ==
-                    auraEffect->AuraBattlePetAbilityID)
+            if (effect->BattlePetEffectPropertiesID == 24 &&
+                effect->Param[2] == 0 &&
+                effect->Param[0] > 0 &&
+                effect->Param[1] > 0)
             {
-                auraTurns.push_back(auraTurn);
+                PetBattleResolvedEffect resolved;
+                resolved.Type =
+                    PetBattleResolvedEffectType::DirectDamage;
+                resolved.EffectID = effect->ID;
+                resolved.OrderIndex = effect->OrderIndex;
+                resolved.BaseDamage = effect->Param[0];
+                resolved.Accuracy = effect->Param[1];
+                result.Effects.push_back(resolved);
+                continue;
             }
-        }
 
-        if (auraTurns.size() != 1 ||
-            auraTurns.front()->TurnTypeEnum != 0 ||
-            auraTurns.front()->EventTypeEnum != -1)
-        {
-            rejectionReason =
-                "referenced aura does not have one immediate execution turn";
-            return false;
-        }
-
-        std::vector<BattlePetAbilityEffectEntry const*> auraEffects;
-
-        for (BattlePetAbilityEffectEntry const* periodicEffect :
-            sBattlePetAbilityEffectStore)
-        {
-            if (periodicEffect &&
-                periodicEffect->BattlePetAbilityTurnID ==
-                    auraTurns.front()->ID)
+            if (effect->BattlePetEffectPropertiesID == 54 &&
+                effect->AuraBattlePetAbilityID != 0 &&
+                effect->Param[0] == 1 &&
+                effect->Param[1] > 0 &&
+                effect->Param[2] > 0 &&
+                effect->Param[3] == 0 &&
+                effect->Param[4] == 0 &&
+                effect->Param[5] == 0)
             {
-                auraEffects.push_back(periodicEffect);
+                std::vector<BattlePetAbilityTurnEntry const*> auraTurns;
+
+                for (BattlePetAbilityTurnEntry const* auraTurn :
+                    sBattlePetAbilityTurnStore)
+                {
+                    if (auraTurn &&
+                        auraTurn->BattlePetAbilityID ==
+                            effect->AuraBattlePetAbilityID)
+                    {
+                        auraTurns.push_back(auraTurn);
+                    }
+                }
+
+                if (auraTurns.size() != 1 ||
+                    auraTurns.front()->TurnTypeEnum != 0 ||
+                    auraTurns.front()->EventTypeEnum != -1)
+                {
+                    rejectionReason =
+                        "referenced aura does not have one immediate execution turn";
+                    return false;
+                }
+
+                std::vector<BattlePetAbilityEffectEntry const*> auraEffects;
+
+                for (BattlePetAbilityEffectEntry const* auraEffect :
+                    sBattlePetAbilityEffectStore)
+                {
+                    if (auraEffect &&
+                        auraEffect->BattlePetAbilityTurnID ==
+                            auraTurns.front()->ID)
+                    {
+                        auraEffects.push_back(auraEffect);
+                    }
+                }
+
+                if (auraEffects.size() != 1)
+                {
+                    rejectionReason =
+                        "referenced aura does not have exactly one effect";
+                    return false;
+                }
+
+                BattlePetAbilityEffectEntry const* periodicEffect =
+                    auraEffects.front();
+
+                if (periodicEffect->BattlePetEffectPropertiesID != 24 ||
+                    periodicEffect->Param[2] != 1 ||
+                    periodicEffect->Param[0] <= 0 ||
+                    periodicEffect->Param[1] <= 0)
+                {
+                    rejectionReason =
+                        "referenced aura is not supported periodic direct damage";
+                    return false;
+                }
+
+                std::vector<BattlePetAbilityStateEntry const*> auraStates;
+
+                for (BattlePetAbilityStateEntry const* auraState :
+                    sBattlePetAbilityStateStore)
+                {
+                    if (auraState &&
+                        uint32(auraState->BattlePetAbilityID) ==
+                            effect->AuraBattlePetAbilityID)
+                    {
+                        auraStates.push_back(auraState);
+                    }
+                }
+
+                if (auraStates.size() != 1 ||
+                    auraStates.front()->BattlePetStateID <= 0 ||
+                    auraStates.front()->Value == 0)
+                {
+                    rejectionReason =
+                        "referenced aura does not have one supported state marker";
+                    return false;
+                }
+
+                PetBattleResolvedEffect resolved;
+                resolved.Type =
+                    PetBattleResolvedEffectType::ApplyPeriodicDamageAura;
+                resolved.EffectID = effect->ID;
+                resolved.OrderIndex = effect->OrderIndex;
+                resolved.AuraAbilityID =
+                    effect->AuraBattlePetAbilityID;
+                resolved.AuraDuration = effect->Param[2];
+                resolved.PeriodicEffectID = periodicEffect->ID;
+                resolved.BaseDamage = periodicEffect->Param[0];
+                resolved.Accuracy = periodicEffect->Param[1];
+                resolved.StateID =
+                    auraStates.front()->BattlePetStateID;
+                resolved.StateValue =
+                    auraStates.front()->Value;
+                result.Effects.push_back(resolved);
+                continue;
             }
-        }
 
-        if (auraEffects.size() != 1)
-        {
             rejectionReason =
-                "referenced aura does not have exactly one effect";
+                "ability contains an unsupported effect";
             return false;
         }
 
-        BattlePetAbilityEffectEntry const* periodicEffect =
-            auraEffects.front();
-
-        if (periodicEffect->BattlePetEffectPropertiesID != 24 ||
-            periodicEffect->Param[2] != 1 ||
-            periodicEffect->Param[0] <= 0 ||
-            periodicEffect->Param[1] <= 0)
+        if (!FindResolvedEffect(
+                result,
+                PetBattleResolvedEffectType::DirectDamage))
         {
             rejectionReason =
-                "referenced aura is not supported periodic direct damage";
+                "ability does not contain direct damage";
             return false;
         }
 
-        std::vector<BattlePetAbilityStateEntry const*> auraStates;
-
-        for (BattlePetAbilityStateEntry const* auraState :
-            sBattlePetAbilityStateStore)
-        {
-            if (auraState &&
-                uint32(auraState->BattlePetAbilityID) ==
-                    auraEffect->AuraBattlePetAbilityID)
-            {
-                auraStates.push_back(auraState);
-            }
-        }
-
-        if (auraStates.size() != 1 ||
-            auraStates.front()->BattlePetStateID <= 0 ||
-            auraStates.front()->Value == 0)
-        {
-            rejectionReason =
-                "referenced aura does not have one supported state marker";
-            return false;
-        }
-
-        result.AppliesPeriodicAura = true;
-        result.AuraApplyEffectID = auraEffect->ID;
-        result.AuraAbilityID =
-            auraEffect->AuraBattlePetAbilityID;
-        result.AuraDuration = auraEffect->Param[2];
-        result.AuraPeriodicEffectID = periodicEffect->ID;
-        result.AuraBaseDamage = periodicEffect->Param[0];
-        result.AuraAccuracy = periodicEffect->Param[1];
-        result.AuraStateID =
-            auraStates.front()->BattlePetStateID;
-        result.AuraStateValue = auraStates.front()->Value;
         return true;
     }
 
@@ -1223,9 +1263,33 @@ void WorldSession::HandlePetBattleInput(WorldPackets::BattlePet::PetBattleInput&
         return;
     }
 
+    PetBattleResolvedEffect const* playerDirectEffect =
+        FindResolvedEffect(
+            playerAbility,
+            PetBattleResolvedEffectType::DirectDamage);
+    PetBattleResolvedEffect const* opponentDirectEffect =
+        FindResolvedEffect(
+            opponentAbility,
+            PetBattleResolvedEffectType::DirectDamage);
+    PetBattleResolvedEffect const* playerPeriodicAuraEffect =
+        FindResolvedEffect(
+            playerAbility,
+            PetBattleResolvedEffectType::ApplyPeriodicDamageAura);
+
+    if (!playerDirectEffect || !opponentDirectEffect)
+    {
+        TC_LOG_ERROR("network.opcode",
+            "Pet battle resolved effect dispatch failed: player={}, playerAbility={}, opponentAbility={}, playerDirect={}, opponentDirect={}",
+            _player->GetGUID().ToString(),
+            playerAbility.AbilityID,
+            opponentAbility.AbilityID,
+            playerDirectEffect != nullptr,
+            opponentDirectEffect != nullptr);
+        return;
+    }
+
     int32 const playerHealthBefore = state.PlayerHealth;
     int32 const opponentHealthBefore = state.OpponentHealth;
-
     int32 poisonTickBaseDamage = 0;
     uint32 poisonVariancePct = 100;
     int32 poisonTickDamage = 0;
@@ -1290,7 +1354,7 @@ void WorldSession::HandlePetBattleInput(WorldPackets::BattlePet::PetBattleInput&
 
         // PB-EXP-010 direct accuracy resolution.
         playerHitChance = std::clamp<int32>(
-            playerAbility.DirectAccuracy +
+            playerDirectEffect->Accuracy +
                 state.PlayerAccuracy,
             0,
             100);
@@ -1303,7 +1367,7 @@ void WorldSession::HandlePetBattleInput(WorldPackets::BattlePet::PetBattleInput&
         {
             PetBattleDamageResolution const damage =
                 ResolvePetBattleDamage(
-                    playerAbility.DirectBaseDamage,
+                    playerDirectEffect->BaseDamage,
                     state.PlayerRawPower,
                     true,
                     state.PlayerCritChance,
@@ -1328,7 +1392,7 @@ void WorldSession::HandlePetBattleInput(WorldPackets::BattlePet::PetBattleInput&
 
         WorldPackets::BattlePet::PetBattleEffect playerAttack;
         playerAttack.AbilityEffectID =
-            playerAbility.DirectEffectID;
+            playerDirectEffect->EffectID;
         playerAttack.Flags =
             playerMissed ?
                 uint16(0x0002) :
@@ -1357,7 +1421,7 @@ void WorldSession::HandlePetBattleInput(WorldPackets::BattlePet::PetBattleInput&
                 "PB-EXP-009 forced miss emitted: player={}, ability={}, effect={}, flags=0x0002, opponentHealth={}",
                 _player->GetGUID().ToString(),
                 playerAbility.AbilityID,
-                playerAbility.DirectEffectID,
+                playerDirectEffect->EffectID,
                 state.OpponentHealth);
         }
 
@@ -1367,7 +1431,7 @@ void WorldSession::HandlePetBattleInput(WorldPackets::BattlePet::PetBattleInput&
                 "PB-EXP-012 forced critical emitted: player={}, ability={}, effect={}, missed={}, critical={}, baseDamage={}, variancePct={}, damage={}, flags=0x{:04X}, opponentHealth={}",
                 _player->GetGUID().ToString(),
                 playerAbility.AbilityID,
-                playerAbility.DirectEffectID,
+                playerDirectEffect->EffectID,
                 playerMissed,
                 playerCritical,
                 playerBaseDamage,
@@ -1390,37 +1454,38 @@ void WorldSession::HandlePetBattleInput(WorldPackets::BattlePet::PetBattleInput&
                 state.OpponentHealth);
         }
 
+        // PB-EXP-016A generic periodic-damage aura storage.
         if (!playerMissed &&
             !lethalRound &&
-            playerAbility.AppliesPeriodicAura)
+            playerPeriodicAuraEffect)
         {
             poisonApplied = true;
 
-            if (state.OpponentPoisonAuraInstanceID == 0)
+            if (state.OpponentPeriodicAura.InstanceID == 0)
             {
-                state.OpponentPoisonAuraInstanceID =
+                state.OpponentPeriodicAura.InstanceID =
                     state.NextAuraInstanceID++;
             }
 
-            state.OpponentPoisonAbilityID =
-                playerAbility.AuraAbilityID;
-            state.OpponentPoisonEffectID =
-                playerAbility.AuraPeriodicEffectID;
-            state.OpponentPoisonStateID =
-                playerAbility.AuraStateID;
-            state.OpponentPoisonBaseDamage =
-                playerAbility.AuraBaseDamage;
-            state.OpponentPoisonAccuracy =
-                playerAbility.AuraAccuracy;
-            state.OpponentPoisonRoundsRemaining =
-                playerAbility.AuraDuration;
-            state.OpponentPoisonCurrentRound = 0;
+            state.OpponentPeriodicAura.AbilityID =
+                playerPeriodicAuraEffect->AuraAbilityID;
+            state.OpponentPeriodicAura.EffectID =
+                playerPeriodicAuraEffect->PeriodicEffectID;
+            state.OpponentPeriodicAura.StateID =
+                playerPeriodicAuraEffect->StateID;
+            state.OpponentPeriodicAura.BaseDamage =
+                playerPeriodicAuraEffect->BaseDamage;
+            state.OpponentPeriodicAura.Accuracy =
+                playerPeriodicAuraEffect->Accuracy;
+            state.OpponentPeriodicAura.RoundsRemaining =
+                playerPeriodicAuraEffect->AuraDuration;
+            state.OpponentPeriodicAura.CurrentRound = 0;
         }
     };
     auto executeOpponentAction = [&]()
     {
         opponentHitChance = std::clamp<int32>(
-            opponentAbility.DirectAccuracy +
+            opponentDirectEffect->Accuracy +
                 state.OpponentAccuracy,
             0,
             100);
@@ -1432,7 +1497,7 @@ void WorldSession::HandlePetBattleInput(WorldPackets::BattlePet::PetBattleInput&
         {
             PetBattleDamageResolution const damage =
                 ResolvePetBattleDamage(
-                    opponentAbility.DirectBaseDamage,
+                    opponentDirectEffect->BaseDamage,
                     state.OpponentRawPower,
                     true,
                     state.OpponentCritChance);
@@ -1452,7 +1517,7 @@ void WorldSession::HandlePetBattleInput(WorldPackets::BattlePet::PetBattleInput&
 
         WorldPackets::BattlePet::PetBattleEffect opponentAttack;
         opponentAttack.AbilityEffectID =
-            opponentAbility.DirectEffectID;
+            opponentDirectEffect->EffectID;
         opponentAttack.Flags =
             opponentMissed ?
                 uint16(0x0002) :
@@ -1493,8 +1558,7 @@ void WorldSession::HandlePetBattleInput(WorldPackets::BattlePet::PetBattleInput&
     }
 
     if (!lethalRound &&
-        state.OpponentPoisonAuraInstanceID != 0 &&
-        state.OpponentPoisonRoundsRemaining > 0)
+        state.OpponentPeriodicAura.IsActive())
     {
         bool const forcedPoisonMiss =
             state.ForceNextPoisonTickMiss;
@@ -1510,7 +1574,7 @@ void WorldSession::HandlePetBattleInput(WorldPackets::BattlePet::PetBattleInput&
         // PB-EXP-011 periodic accuracy resolution. Aura duration advances
         // on every attempted tick, including misses.
         poisonHitChance = std::clamp<int32>(
-            state.OpponentPoisonAccuracy +
+            state.OpponentPeriodicAura.Accuracy +
                 state.PlayerAccuracy,
             0,
             100);
@@ -1523,7 +1587,7 @@ void WorldSession::HandlePetBattleInput(WorldPackets::BattlePet::PetBattleInput&
         {
             PetBattleDamageResolution const damage =
                 ResolvePetBattleDamage(
-                    state.OpponentPoisonBaseDamage,
+                    state.OpponentPeriodicAura.BaseDamage,
                     state.PlayerRawPower,
                     false,
                     0,
@@ -1540,12 +1604,12 @@ void WorldSession::HandlePetBattleInput(WorldPackets::BattlePet::PetBattleInput&
                     state.OpponentHealth - poisonTickDamage);
         }
 
-        ++state.OpponentPoisonCurrentRound;
-        --state.OpponentPoisonRoundsRemaining;
+        ++state.OpponentPeriodicAura.CurrentRound;
+        --state.OpponentPeriodicAura.RoundsRemaining;
 
         WorldPackets::BattlePet::PetBattleEffect poisonTick;
         poisonTick.AbilityEffectID =
-            state.OpponentPoisonEffectID;
+            state.OpponentPeriodicAura.EffectID;
         poisonTick.Flags =
             poisonMissed ?
                 uint16(0x0002) :
@@ -1553,7 +1617,7 @@ void WorldSession::HandlePetBattleInput(WorldPackets::BattlePet::PetBattleInput&
                     uint16(0x1000) :
                     uint16(0));
         poisonTick.SourceAuraInstanceID =
-            uint16(state.OpponentPoisonAuraInstanceID);
+            uint16(state.OpponentPeriodicAura.InstanceID);
         poisonTick.TurnInstanceID = nextTurnInstanceID++;
         poisonTick.EffectType = 0;
         poisonTick.CasterPBOID = 0;
@@ -1572,7 +1636,7 @@ void WorldSession::HandlePetBattleInput(WorldPackets::BattlePet::PetBattleInput&
         TC_LOG_ERROR("network.opcode",
             "Pet battle PB-EXP-015 poison tick resolved: player={}, baseAccuracy={}, accuracyModifier={}, hitChance={}, hitRoll={}, forcedMiss={}, missed={}, baseDamage={}, variancePct={}, forcedMinVariance={}, damage={}, opponentHealth={}, auraInstance={}, roundsRemaining={}, currentRound={}",
             _player->GetGUID().ToString(),
-            state.OpponentPoisonAccuracy,
+            state.OpponentPeriodicAura.Accuracy,
             state.PlayerAccuracy,
             poisonHitChance,
             poisonHitRoll,
@@ -1583,9 +1647,9 @@ void WorldSession::HandlePetBattleInput(WorldPackets::BattlePet::PetBattleInput&
             forcedPoisonMinVariance,
             poisonTickDamage,
             state.OpponentHealth,
-            state.OpponentPoisonAuraInstanceID,
-            state.OpponentPoisonRoundsRemaining,
-            state.OpponentPoisonCurrentRound);
+            state.OpponentPeriodicAura.InstanceID,
+            state.OpponentPeriodicAura.RoundsRemaining,
+            state.OpponentPeriodicAura.CurrentRound);
 
         if (forcedPoisonMinVariance)
         {
@@ -1600,18 +1664,10 @@ void WorldSession::HandlePetBattleInput(WorldPackets::BattlePet::PetBattleInput&
         }
 
         poisonExpired =
-            state.OpponentPoisonRoundsRemaining == 0;
+            state.OpponentPeriodicAura.RoundsRemaining == 0;
 
         if (poisonExpired && state.OpponentHealth > 0)
-        {
-            state.OpponentPoisonAuraInstanceID = 0;
-            state.OpponentPoisonAbilityID = 0;
-            state.OpponentPoisonEffectID = 0;
-            state.OpponentPoisonStateID = 0;
-            state.OpponentPoisonBaseDamage = 0;
-            state.OpponentPoisonAccuracy = 0;
-            state.OpponentPoisonCurrentRound = 0;
-        }
+            state.OpponentPeriodicAura.Clear();
     }
     // PB-EXP-008 player defeat lifecycle: either active pet reaching zero
     // ends this one-pet test battle.
@@ -1675,9 +1731,9 @@ void WorldSession::HandlePetBattleInput(WorldPackets::BattlePet::PetBattleInput&
         state.OpponentRawSpeed,
         playerAbility.AbilityID,
         playerAbility.TurnID,
-        playerAbility.DirectEffectID,
-        playerAbility.DirectBaseDamage,
-        playerAbility.DirectAccuracy,
+        playerDirectEffect->EffectID,
+        playerDirectEffect->BaseDamage,
+        playerDirectEffect->Accuracy,
         state.PlayerAccuracy,
         playerHitChance,
         playerHitRoll,
@@ -1688,22 +1744,22 @@ void WorldSession::HandlePetBattleInput(WorldPackets::BattlePet::PetBattleInput&
         playerBaseDamage,
         playerVariancePct,
         playerDamage,
-        playerAbility.AppliesPeriodicAura,
-        playerAbility.AuraApplyEffectID,
-        state.OpponentPoisonAuraInstanceID,
-        state.OpponentPoisonAbilityID,
-        state.OpponentPoisonEffectID,
-        state.OpponentPoisonBaseDamage,
+        (playerPeriodicAuraEffect != nullptr),
+        (playerPeriodicAuraEffect ? playerPeriodicAuraEffect->EffectID : 0),
+        state.OpponentPeriodicAura.InstanceID,
+        state.OpponentPeriodicAura.AbilityID,
+        state.OpponentPeriodicAura.EffectID,
+        state.OpponentPeriodicAura.BaseDamage,
         poisonTickBaseDamage,
         poisonVariancePct,
         poisonTickDamage,
-        state.OpponentPoisonRoundsRemaining,
-        state.OpponentPoisonCurrentRound,
+        state.OpponentPeriodicAura.RoundsRemaining,
+        state.OpponentPeriodicAura.CurrentRound,
         poisonApplied,
         poisonExpired,
         opponentAbility.AbilityID,
-        opponentAbility.DirectEffectID,
-        opponentAbility.DirectAccuracy,
+        opponentDirectEffect->EffectID,
+        opponentDirectEffect->Accuracy,
         state.OpponentAccuracy,
         opponentHitChance,
         opponentHitRoll,

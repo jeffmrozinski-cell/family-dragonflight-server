@@ -1659,3 +1659,92 @@ It does not yet:
 - Remove the direct-effect requirement
 - Support multiple simultaneous periodic auras
 - Generalize death-state or non-health packet targets
+
+## PB-EXP-017B: Ordered Generic Effect Execution
+
+### Execution model
+
+- `PetBattleResolvedAbility::Effects` now executes in stored DB2 order.
+- Player and opponent actions use one shared local generic executor.
+- Dispatch uses `PetBattleResolvedEffectType`.
+- `DirectDamage` and `ApplyPeriodicDamageAura` are the currently supported execution types.
+- `FindResolvedEffect` was removed.
+- `PetBattleAbilityExecutionResult` preserves action diagnostics.
+- For abilities with multiple direct effects, the diagnostic snapshot describes the most recently executed direct effect, while execution itself remains ordered.
+
+### Preflight guarantee
+
+- Both resolved abilities are validated before any round mutation.
+- Preflight occurs before:
+  - health snapshots
+  - round packet construction
+  - forced regression consumption
+  - health mutation
+  - packet-effect append
+  - `TurnInstanceID` allocation
+- Player abilities may currently contain:
+  - `DirectDamage`
+  - `ApplyPeriodicDamageAura`
+- Opponent abilities currently support only:
+  - `DirectDamage`
+- Unknown effect types and unsupported opponent aura effects reject before execution.
+- Each supported ability must still contain at least one direct-damage effect.
+
+### Direct-damage behavior
+
+- Direct effects execute one by one in stored order.
+- Each effect independently resolves:
+  - accuracy
+  - hit roll
+  - damage variance
+  - critical chance and roll
+  - health reduction
+  - packet emission
+- Forced player miss, forced critical, and forced maximum variance apply only to the first player direct-damage effect and are consumed exactly once.
+- A lethal direct effect stops later effects in that action.
+- A lethal first actor suppresses the slower pet's action.
+
+### Periodic-aura behavior
+
+- Poison Fang's property-54 aura application executes after its direct effect.
+- The aura applies only when:
+  - a preceding direct effect executed
+  - that preceding direct effect hit
+  - the target survived
+- The existing single `OpponentPeriodicAura` state remains authoritative.
+- Visible aura/debuff icon serialization is still not implemented.
+- "Aura applied" currently means server-side periodic state was created successfully.
+
+### Verified runtime behavior
+
+Validated Poison Fang sequence:
+
+- Ability: `152`
+- Direct effect: `314`
+- Aura-application effect: `315`
+- Periodic effect: `622`
+- Direct damage in the observed run: `15`
+- `auraApplied=true`
+- Aura instance: `1`
+- Forced first periodic tick: `6`
+- Later observed ticks: `6`, `7`, and `6`
+
+Also validated:
+
+- Normal Bite remained healthy.
+- Forced critical Bite remained healthy.
+- Opponent direct criticals remained healthy.
+- Ordered Poison Fang execution remained healthy.
+- Lethal first-action suppression remained healthy.
+- Final acknowledgement, state cleanup, and exact position restoration remained healthy.
+- Build and runtime executable hashes matched.
+- No visible poison aura icon appeared, which is expected because visible aura serialization remains deferred.
+
+### Remaining limitations
+
+- `ResolvePetBattleAbility` still requires at least one direct-damage effect.
+- Opponent ability remains hardcoded to Bite `110`.
+- Only one opponent periodic aura can be active.
+- Multiple simultaneous auras are not implemented.
+- Healing, buffs, debuffs, shields, swaps, weather, and other effect types remain unsupported.
+- Diagnostics retain only the latest direct-effect snapshot for multi-direct abilities.

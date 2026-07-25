@@ -97,3 +97,8 @@ server/TrinityCore/**/*.bak
 
 # Local AI-agent recovery and forensic artifacts
 /recovery/
+
+# Local SQL harness config and artifacts
+/tools/testing/harness.config.local.json
+/tools/testing/results/
+/tools/testing/recovery/

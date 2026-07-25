@@ -94,3 +94,6 @@ server/TrinityCore/**/*.bak
 # ===== Local root SQL / DB scratch artifacts =====
 /*.sql
 /db-backups/
+
+# Local AI-agent recovery and forensic artifacts
+/recovery/

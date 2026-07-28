@@ -3261,6 +3261,48 @@ SOAP.Port = 7878
 ###################################################################################################
 
 ###################################################################################################
+# WOWTEST CONTROL PLANE
+#
+#    WowTest.Enable
+#        Description: Enable the loopback-only JSON control plane.
+#        Default:     0 - (Disabled)
+#                     1 - (Enabled)
+
+WowTest.Enable = 0
+
+#
+#    WowTest.BindAddress
+#        Description: Bind the WowTest control plane to a loopback IP or hostname that resolves
+#                     to a loopback address.
+#        Default:     "127.0.0.1"
+
+WowTest.BindAddress = "127.0.0.1"
+
+#
+#    WowTest.Port
+#        Description: TCP port used by the WowTest control plane.
+#        Default:     8787
+
+WowTest.Port = 8787
+
+#
+#    WowTest.Token
+#        Description: Bearer token required by the WowTest control plane.
+#        Important:   Do not log or share this value.
+
+WowTest.Token = ""
+
+#
+#    WowTest.AllowedCharacterGuid
+#        Description: Reserved allowlist for future character operations.
+#        Important:   Zero disables allowlist enforcement until character operations are added.
+
+WowTest.AllowedCharacterGuid = 0
+
+#
+###################################################################################################
+
+###################################################################################################
 # CHARACTER DELETE OPTIONS
 #
 #    CharDelete.Method

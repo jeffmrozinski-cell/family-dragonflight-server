@@ -35,6 +35,10 @@ ops/out/
 client/
 Firestorm/
 WoW*/
+!server/TrinityCore/src/server/shared/WowTest/
+!server/TrinityCore/src/server/shared/WowTest/**
+!server/TrinityCore/src/server/worldserver/WowTest/
+!server/TrinityCore/src/server/worldserver/WowTest/**
 Data/
 Cache/
 Errors/

@@ -53,6 +53,8 @@
 #include "TerrainMgr.h"
 #include "ThreadPool.h"
 #include "World.h"
+#include "WowTest/WowTestConfig.h"
+#include "WowTest/WowTestService.h"
 #include "WorldSocket.h"
 #include "WorldSocketMgr.h"
 #include "Util.h"
@@ -367,6 +369,32 @@ extern int main(int argc, char** argv)
             return -1;
     }
 
+    std::unique_ptr<WowTest::WowTestService> wowTestService;
+    if (sConfigMgr->GetBoolDefault("WowTest.Enable", false))
+    {
+        WowTest::ConfigInput wowTestInput;
+        wowTestInput.Enabled = true;
+        wowTestInput.BindAddress = sConfigMgr->GetStringDefault("WowTest.BindAddress", "");
+        wowTestInput.PortText = sConfigMgr->GetStringDefault("WowTest.Port", "0");
+        wowTestInput.Token = sConfigMgr->GetStringDefault("WowTest.Token", "");
+        wowTestInput.AllowedCharacterGuidText = sConfigMgr->GetStringDefault("WowTest.AllowedCharacterGuid", "0");
+
+        WowTest::ValidationResult wowTestValidation = WowTest::ValidateConfig(*ioContext, wowTestInput);
+        if (!wowTestValidation.Success)
+        {
+            TC_LOG_ERROR("server.worldserver", "{}", wowTestValidation.ErrorMessage);
+            return 1;
+        }
+
+        wowTestService = std::make_unique<WowTest::WowTestService>();
+        if (!wowTestService->StartControlPlane(*ioContext, wowTestValidation.Value.BindAddress.to_string(), wowTestValidation.Value.Port,
+            wowTestValidation.Value.Token, wowTestValidation.Value.AllowedCharacterGuid))
+        {
+            TC_LOG_ERROR("server.worldserver", "Failed to initialize WowTest control plane");
+            return 1;
+        }
+    }
+
     // Launch the worldserver listener socket
     uint16 worldPort = uint16(sWorld->getIntConfig(CONFIG_PORT_WORLD));
     uint16 instancePort = uint16(sWorld->getIntConfig(CONFIG_PORT_INSTANCE));
@@ -433,6 +461,8 @@ extern int main(int argc, char** argv)
     // Shutdown starts here
     WorldPackets::Auth::ConnectTo::ShutdownEncryption();
     WorldPackets::Auth::EnterEncryptedMode::ShutdownEncryption();
+
+    wowTestService.reset();
 
     ioContextStopHandle.reset();
 

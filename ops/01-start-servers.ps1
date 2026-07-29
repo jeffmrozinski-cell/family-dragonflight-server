@@ -1,97 +1,148 @@
 ﻿[CmdletBinding()]
 param(
     [bool]$StartBnet = $true,
-    [bool]$StartWorld = $true
+    [bool]$StartWorld = $true,
+    [switch]$Visible
 )
 
-$root = Split-Path -Parent $PSScriptRoot
-$bin = Join-Path $root "runtime\bin"
-$out = Join-Path $root "out.txt"
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
 
-"===== start bnetserver and worldserver =====" | Set-Content $out -Encoding UTF8
-"Generated: $(Get-Date)" | Add-Content $out
-"StartBnet: $StartBnet" | Add-Content $out
-"StartWorld: $StartWorld" | Add-Content $out
+function Resolve-ServerPath {
+    param(
+        [Parameter(Mandatory = $true)][string]$BinDirectory,
+        [Parameter(Mandatory = $true)][string]$FileName
+    )
 
-"===== preflight paths =====" | Add-Content $out
-$paths = @(
-    (Join-Path $bin "bnetserver.exe"),
-    (Join-Path $bin "worldserver.exe"),
-    (Join-Path $bin "bnetserver.conf"),
-    (Join-Path $bin "worldserver.conf"),
-    (Join-Path $bin "bnetserver.cert.pem"),
-    (Join-Path $bin "bnetserver.key.pem")
-)
+    $path = Join-Path $BinDirectory $FileName
+    if (-not (Test-Path -LiteralPath $path)) {
+        throw "Server executable not found: $path"
+    }
 
-foreach ($p in $paths) {
-    if (Test-Path $p) {
-        Get-Item $p | Select-Object FullName,Length,LastWriteTime | Format-List | Out-String | Add-Content $out
-    } else {
-        "MISSING: $p" | Add-Content $out
+    return [System.IO.Path]::GetFullPath($path)
+}
+
+function Get-ServerProcessMatches {
+    param([Parameter(Mandatory = $true)][string]$ProcessName)
+
+    return @(Get-Process -Name $ProcessName -ErrorAction SilentlyContinue)
+}
+
+function New-ServerStartResult {
+    param(
+        [Parameter(Mandatory = $true)][string]$Name,
+        [Parameter(Mandatory = $true)][bool]$Requested,
+        [Parameter(Mandatory = $true)][string]$ExecutablePath,
+        [string]$Action,
+        [int]$ProcessId,
+        [string]$ObservedPath,
+        [int]$MatchCount
+    )
+
+    return [ordered]@{
+        name = $Name
+        requested = $Requested
+        action = $Action
+        pid = $ProcessId
+        executablePath = $ExecutablePath
+        observedPath = $ObservedPath
+        matchCount = $MatchCount
     }
 }
 
-if ($StartBnet) {
-    "===== starting bnetserver in its own window =====" | Add-Content $out
-    Start-Process powershell.exe -WorkingDirectory $bin -ArgumentList @(
-        "-NoExit",
-        "-ExecutionPolicy", "Bypass",
-        "-Command",
-        "& '.\bnetserver.exe'"
+function Start-ServerRole {
+    param(
+        [Parameter(Mandatory = $true)][string]$Name,
+        [Parameter(Mandatory = $true)][bool]$Requested,
+        [Parameter(Mandatory = $true)][string]$ExecutablePath,
+        [Parameter(Mandatory = $true)][string]$WorkingDirectory,
+        [Parameter(Mandatory = $true)][bool]$UseVisibleMode
     )
 
-    Start-Sleep -Seconds 6
-}
-else {
-    "===== bnetserver start skipped =====" | Add-Content $out
+    $matches = @(Get-ServerProcessMatches -ProcessName $Name)
+    if (-not $Requested) {
+        return (New-ServerStartResult -Name $Name -Requested $false -ExecutablePath $ExecutablePath -Action 'skipped' -MatchCount $matches.Count)
+    }
+
+    if ($matches.Count -gt 1) {
+        $pids = ($matches | ForEach-Object { $_.Id }) -join ', '
+        throw "Duplicate process detection for $Name failed closed. PIDs: $pids"
+    }
+
+    if ($matches.Count -eq 1) {
+        $existing = $matches[0]
+        $observedPath = $null
+        try {
+            $observedPath = $existing.Path
+        }
+        catch {
+            $observedPath = $null
+        }
+
+        return (New-ServerStartResult -Name $Name -Requested $true -ExecutablePath $ExecutablePath -Action 'reused' -ProcessId $existing.Id -ObservedPath $observedPath -MatchCount 1)
+    }
+
+    $windowStyle = if ($UseVisibleMode) { 'Normal' } else { 'Hidden' }
+    $started = Start-Process -FilePath $ExecutablePath -WorkingDirectory $WorkingDirectory -PassThru -WindowStyle $windowStyle
+
+    Start-Sleep -Milliseconds 300
+    if ($started.HasExited) {
+        throw "$Name exited immediately after launch."
+    }
+
+    $startedPath = $null
+    try {
+        $startedPath = $started.Path
+    }
+    catch {
+        $startedPath = $ExecutablePath
+    }
+
+    return (New-ServerStartResult -Name $Name -Requested $true -ExecutablePath $ExecutablePath -Action 'startedByRun' -ProcessId $started.Id -ObservedPath $startedPath -MatchCount 1)
 }
 
-if ($StartWorld) {
-    "===== starting worldserver in its own window =====" | Add-Content $out
-    Start-Process powershell.exe -WorkingDirectory $bin -ArgumentList @(
-        "-NoExit",
-        "-ExecutionPolicy", "Bypass",
-        "-Command",
-        "& '.\worldserver.exe'"
+function Invoke-StartServers {
+    param(
+        [bool]$StartBnet = $true,
+        [bool]$StartWorld = $true,
+        [switch]$Visible
     )
 
-    Start-Sleep -Seconds 12
-}
-else {
-    "===== worldserver start skipped =====" | Add-Content $out
-}
+    $root = Split-Path -Parent $PSScriptRoot
+    $bin = Join-Path $root 'runtime\bin'
+    $out = Join-Path $root 'out.txt'
 
-"===== process check =====" | Add-Content $out
-Get-Process bnetserver,worldserver -ErrorAction SilentlyContinue |
-    Select-Object ProcessName,Id,Path,StartTime |
-    Format-List |
-    Out-String |
-    Add-Content $out
+    $bnetPath = Resolve-ServerPath -BinDirectory $bin -FileName 'bnetserver.exe'
+    $worldPath = Resolve-ServerPath -BinDirectory $bin -FileName 'worldserver.exe'
 
-"===== listener check =====" | Add-Content $out
-Get-NetTCPConnection -LocalPort 1119,8081,8085,8086 -ErrorAction SilentlyContinue |
-    Select-Object LocalAddress,LocalPort,RemoteAddress,RemotePort,State,OwningProcess |
-    Sort-Object LocalPort |
-    Format-Table -AutoSize |
-    Out-String |
-    Add-Content $out
+    $result = [ordered]@{
+        generatedAt = (Get-Date).ToString('o')
+        visibleMode = [bool]$Visible
+        startBnet = [bool]$StartBnet
+        startWorld = [bool]$StartWorld
+        services = @()
+    }
 
-"===== bnet log tail =====" | Add-Content $out
-$bnetLog = Join-Path $root "runtime\logs\Bnet.log"
-if (Test-Path $bnetLog) {
-    Get-Content $bnetLog -Tail 80 | Add-Content $out
-} else {
-    "Missing: $bnetLog" | Add-Content $out
-}
+    $result.services += @(Start-ServerRole -Name 'bnetserver' -Requested $StartBnet -ExecutablePath $bnetPath -WorkingDirectory $bin -UseVisibleMode:$Visible)
+    $result.services += @(Start-ServerRole -Name 'worldserver' -Requested $StartWorld -ExecutablePath $worldPath -WorkingDirectory $bin -UseVisibleMode:$Visible)
 
-"===== server log tail =====" | Add-Content $out
-$serverLog = Join-Path $root "runtime\logs\Server.log"
-if (Test-Path $serverLog) {
-    Get-Content $serverLog -Tail 120 | Add-Content $out
-} else {
-    "Missing: $serverLog" | Add-Content $out
+    $resultJson = $result | ConvertTo-Json -Depth 6
+    $header = @(
+        '===== start bnetserver and worldserver =====',
+        "Generated: $($result.generatedAt)",
+        "VisibleMode: $($result.visibleMode)",
+        "StartBnet: $($result.startBnet)",
+        "StartWorld: $($result.startWorld)",
+        '===== lifecycle result =====',
+        $resultJson
+    )
+
+    Set-Content -LiteralPath $out -Value $header -Encoding UTF8
+    return $result
 }
 
-Get-Content $out
+if ($MyInvocation.InvocationName -ne '.') {
+    Invoke-StartServers -StartBnet:$StartBnet -StartWorld:$StartWorld -Visible:$Visible | ConvertTo-Json -Depth 6 | Write-Output
+}
 
 

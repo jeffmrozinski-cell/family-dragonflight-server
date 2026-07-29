@@ -4,6 +4,64 @@
 
 TEST_CASE("WowTest request parsing and protocol helpers", "[WowTest]")
 {
+    SECTION("valid move request parses")
+    {
+        WowTest::ParseResult result = WowTest::ParseRequestBody(R"({"schemaVersion":1,"requestId":"move-1","operation":"character.move","target":{"characterGuid":123},"destination":{"map":0,"x":1.0,"y":2.0,"z":3.0,"orientation":0.5}})");
+        REQUIRE(result.Success);
+        REQUIRE(result.Value.Operation == WowTest::CharacterMoveOperation);
+        REQUIRE(result.Value.Target.has_value());
+        REQUIRE(result.Value.Target->CharacterGuid == 123);
+        REQUIRE(result.Value.Destination.has_value());
+        REQUIRE(result.Value.Destination->MapId == 0);
+        REQUIRE(result.Value.Destination->X == Approx(1.0f));
+        REQUIRE(result.Value.Destination->Orientation == Approx(0.5f));
+    }
+
+    SECTION("move request missing destination fails")
+    {
+        WowTest::ParseResult result = WowTest::ParseRequestBody(R"({"schemaVersion":1,"requestId":"move-1","operation":"character.move","target":{"characterGuid":123}})");
+        REQUIRE_FALSE(result.Success);
+        REQUIRE(result.ErrorCode == WowTest::InvalidRequestErrorCode);
+    }
+
+    SECTION("move request destination not object fails")
+    {
+        WowTest::ParseResult result = WowTest::ParseRequestBody(R"({"schemaVersion":1,"requestId":"move-1","operation":"character.move","target":{"characterGuid":123},"destination":1})");
+        REQUIRE_FALSE(result.Success);
+        REQUIRE(result.ErrorCode == WowTest::InvalidRequestErrorCode);
+    }
+
+    SECTION("move request missing destination field fails")
+    {
+        WowTest::ParseResult result = WowTest::ParseRequestBody(R"({"schemaVersion":1,"requestId":"move-1","operation":"character.move","target":{"characterGuid":123},"destination":{"map":0,"x":1.0,"y":2.0,"z":3.0}})");
+        REQUIRE_FALSE(result.Success);
+        REQUIRE(result.ErrorCode == WowTest::InvalidRequestErrorCode);
+    }
+
+    SECTION("move request wrong destination types fail")
+    {
+        WowTest::ParseResult result = WowTest::ParseRequestBody(R"({"schemaVersion":1,"requestId":"move-1","operation":"character.move","target":{"characterGuid":123},"destination":{"map":"0","x":1.0,"y":2.0,"z":3.0,"orientation":0.5}})");
+        REQUIRE_FALSE(result.Success);
+        REQUIRE(result.ErrorCode == WowTest::InvalidRequestErrorCode);
+    }
+
+    SECTION("move request rejects destination values that overflow finite float range")
+    {
+        WowTest::ParseResult xOverflow = WowTest::ParseRequestBody(R"({"schemaVersion":1,"requestId":"move-1","operation":"character.move","target":{"characterGuid":123},"destination":{"map":0,"x":1e39,"y":2.0,"z":3.0,"orientation":0.5}})");
+        WowTest::ParseResult orientationOverflow = WowTest::ParseRequestBody(R"({"schemaVersion":1,"requestId":"move-1","operation":"character.move","target":{"characterGuid":123},"destination":{"map":0,"x":1.0,"y":2.0,"z":3.0,"orientation":1e39}})");
+        REQUIRE_FALSE(xOverflow.Success);
+        REQUIRE(xOverflow.ErrorCode == WowTest::InvalidRequestErrorCode);
+        REQUIRE_FALSE(orientationOverflow.Success);
+        REQUIRE(orientationOverflow.ErrorCode == WowTest::InvalidRequestErrorCode);
+    }
+
+    SECTION("move request unknown destination field fails")
+    {
+        WowTest::ParseResult result = WowTest::ParseRequestBody(R"({"schemaVersion":1,"requestId":"move-1","operation":"character.move","target":{"characterGuid":123},"destination":{"map":0,"x":1.0,"y":2.0,"z":3.0,"orientation":0.5,"extra":1}})");
+        REQUIRE_FALSE(result.Success);
+        REQUIRE(result.ErrorCode == WowTest::InvalidRequestErrorCode);
+    }
+
     SECTION("valid get-state request parses")
     {
         WowTest::ParseResult result = WowTest::ParseRequestBody(R"({"schemaVersion":1,"requestId":"state-1","operation":"character.get-state","target":{"characterGuid":123}})");
@@ -179,17 +237,50 @@ TEST_CASE("WowTest request parsing and protocol helpers", "[WowTest]")
         REQUIRE(response.find("\"orientation\":0.5") != std::string::npos);
     }
 
+    SECTION("move success response serializes accepted destination")
+    {
+        WowTest::Request request;
+        request.SchemaVersion = 1;
+        request.RequestId = "move-1";
+        request.Operation = "character.move";
+
+        WowTest::CharacterState state;
+        state.CharacterGuid = 123;
+        state.CharacterName = "Dad";
+
+        WowTest::RequestedDestination destination;
+        destination.MapId = 0;
+        destination.X = 4.0f;
+        destination.Y = 5.0f;
+        destination.Z = 6.0f;
+        destination.Orientation = 0.75f;
+
+        std::string response = WowTest::BuildCharacterMoveSuccessResponse(request, state, destination, true);
+        REQUIRE(response.find("move-1") != std::string::npos);
+        REQUIRE(response.find("character.move") != std::string::npos);
+        REQUIRE(response.find("\"accepted\":true") != std::string::npos);
+        REQUIRE(response.find("\"guid\":123") != std::string::npos);
+        REQUIRE(response.find("\"map\":0") != std::string::npos);
+        REQUIRE(response.find("\"orientation\":0.75") != std::string::npos);
+    }
+
     SECTION("new stable errors serialize")
     {
         std::string targetNotAllowed = WowTest::BuildErrorResponse(std::string("req-123"), std::string("character.get-state"), WowTest::TargetNotAllowedErrorCode, "The requested character is not allowed for WowTest state access.");
         std::string characterUnavailable = WowTest::BuildErrorResponse(std::string("req-123"), std::string("character.get-state"), WowTest::CharacterSessionUnavailableErrorCode, "The configured character is not available in world.");
         std::string timeout = WowTest::BuildErrorResponse(std::string("req-123"), std::string("character.get-state"), WowTest::WorldDispatchTimeoutErrorCode, "WowTest request timed out waiting for world thread execution.");
         std::string internal = WowTest::BuildErrorResponse(std::string("req-123"), std::string("character.get-state"), WowTest::InternalErrorCode, "WowTest failed while resolving live character state.");
+        std::string crossMap = WowTest::BuildErrorResponse(std::string("req-123"), std::string("character.move"), WowTest::UnsupportedCrossMapMoveErrorCode, "character.move currently supports only same-map movement.");
+        std::string invalidDestination = WowTest::BuildErrorResponse(std::string("req-123"), std::string("character.move"), WowTest::InvalidDestinationErrorCode, "Destination map or coordinates are invalid for character.move.");
+        std::string movementRejected = WowTest::BuildErrorResponse(std::string("req-123"), std::string("character.move"), WowTest::MovementRejectedErrorCode, "Player::TeleportTo rejected the requested same-map movement.");
 
         REQUIRE(targetNotAllowed.find(WowTest::TargetNotAllowedErrorCode.data()) != std::string::npos);
         REQUIRE(characterUnavailable.find(WowTest::CharacterSessionUnavailableErrorCode.data()) != std::string::npos);
         REQUIRE(timeout.find(WowTest::WorldDispatchTimeoutErrorCode.data()) != std::string::npos);
         REQUIRE(internal.find(WowTest::InternalErrorCode.data()) != std::string::npos);
+        REQUIRE(crossMap.find(WowTest::UnsupportedCrossMapMoveErrorCode.data()) != std::string::npos);
+        REQUIRE(invalidDestination.find(WowTest::InvalidDestinationErrorCode.data()) != std::string::npos);
+        REQUIRE(movementRejected.find(WowTest::MovementRejectedErrorCode.data()) != std::string::npos);
         REQUIRE(targetNotAllowed.find("secret-token") == std::string::npos);
     }
 

@@ -44,6 +44,8 @@ public:
     Trinity::Net::Http::RequestHandlerResult HandleRequest(std::shared_ptr<WowTestHttpSession> session, Trinity::Net::Http::RequestContext& context);
 
 private:
+    static DispatchResult ExecuteCharacterMove(Request const& request, uint64 allowedCharacterGuid);
+
     std::string _token;
     uint64 _allowedCharacterGuid;
 };

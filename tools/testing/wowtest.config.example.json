@@ -1,0 +1,15 @@
+{
+  "endpoint": "http://127.0.0.1:8787/wowtest/v1",
+  "token": "CHANGE_ME",
+  "characterGuid": 8,
+  "offset": {
+    "x": 3.0,
+    "y": 0.0,
+    "z": 0.0,
+    "orientation": 0.25
+  },
+  "positionTolerance": 0.05,
+  "orientationTolerance": 0.01,
+  "requestTimeoutSeconds": 5,
+  "resultDirectory": "tools/testing/results"
+}

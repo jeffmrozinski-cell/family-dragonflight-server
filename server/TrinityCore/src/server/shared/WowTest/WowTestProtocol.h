@@ -13,6 +13,7 @@ namespace WowTest
 constexpr std::string_view Route = "/wowtest/v1";
 constexpr std::string_view HealthOperation = "health";
 constexpr std::string_view CharacterGetStateOperation = "character.get-state";
+constexpr std::string_view CharacterMoveOperation = "character.move";
 constexpr std::string_view JsonContentType = "application/json";
 constexpr std::string_view BearerPrefix = "Bearer ";
 constexpr std::string_view InvalidRequestErrorCode = "invalid-request";
@@ -21,11 +22,23 @@ constexpr std::string_view UnknownOperationErrorCode = "unknown-operation";
 constexpr std::string_view TargetNotAllowedErrorCode = "target-not-allowed";
 constexpr std::string_view CharacterSessionUnavailableErrorCode = "character-session-unavailable";
 constexpr std::string_view WorldDispatchTimeoutErrorCode = "world-dispatch-timeout";
+constexpr std::string_view InvalidDestinationErrorCode = "invalid-destination";
+constexpr std::string_view UnsupportedCrossMapMoveErrorCode = "unsupported-cross-map-move";
+constexpr std::string_view MovementRejectedErrorCode = "movement-rejected";
 constexpr std::string_view InternalErrorCode = "internal-error";
 
 struct RequestTarget
 {
     uint64 CharacterGuid = 0;
+};
+
+struct RequestedDestination
+{
+    uint32 MapId = 0;
+    float X = 0.0f;
+    float Y = 0.0f;
+    float Z = 0.0f;
+    float Orientation = 0.0f;
 };
 
 struct Request
@@ -34,6 +47,7 @@ struct Request
     std::string RequestId;
     std::string Operation;
     Optional<RequestTarget> Target;
+    Optional<RequestedDestination> Destination;
 };
 
 struct CharacterState
@@ -52,6 +66,8 @@ struct DispatchResult
 {
     bool Success = false;
     Optional<CharacterState> State;
+    Optional<RequestedDestination> Destination;
+    bool Accepted = false;
     std::string ErrorCode;
     std::string ErrorMessage;
 };
@@ -72,6 +88,7 @@ TC_SHARED_API ParseResult ParseRequestBody(std::string_view body);
 TC_SHARED_API DispatchResult ValidateCharacterGetStateTarget(uint64 configuredAllowedGuid, uint64 requestedGuid);
 TC_SHARED_API std::string BuildHealthSuccessResponse(Request const& request);
 TC_SHARED_API std::string BuildCharacterStateSuccessResponse(Request const& request, CharacterState const& state);
+TC_SHARED_API std::string BuildCharacterMoveSuccessResponse(Request const& request, CharacterState const& state, RequestedDestination const& destination, bool accepted);
 TC_SHARED_API std::string BuildErrorResponse(Optional<std::string> requestId, Optional<std::string> operation, std::string_view errorCode, std::string_view errorMessage);
 }
 

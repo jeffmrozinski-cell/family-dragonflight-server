@@ -4,6 +4,7 @@
 #include <rapidjson/stringbuffer.h>
 #include <rapidjson/writer.h>
 #include <cctype>
+#include <cmath>
 #include <string>
 #include <string_view>
 
@@ -84,6 +85,111 @@ std::string SerializeResponse(Optional<std::string> requestId, Optional<std::str
     rapidjson::Writer<rapidjson::StringBuffer> writer(buffer);
     document.Accept(writer);
     return buffer.GetString();
+}
+
+bool TryParseFiniteFloat(rapidjson::Value const& value, float& out)
+{
+    if (!value.IsNumber())
+        return false;
+
+    double parsed = value.GetDouble();
+    if (!std::isfinite(parsed))
+        return false;
+
+    out = static_cast<float>(parsed);
+    return std::isfinite(out);
+}
+
+Optional<uint64> ParseTargetCharacterGuid(rapidjson::Value const& target, ParseResult& result)
+{
+    if (!target.IsObject())
+    {
+        result.ErrorCode = InvalidRequestErrorCode;
+        result.ErrorMessage = "target must be a JSON object.";
+        return {};
+    }
+
+    if (target.MemberCount() != 1)
+    {
+        result.ErrorCode = InvalidRequestErrorCode;
+        result.ErrorMessage = "target must contain exactly characterGuid.";
+        return {};
+    }
+
+    auto characterGuid = target.FindMember("characterGuid");
+    if (characterGuid == target.MemberEnd())
+    {
+        result.ErrorCode = InvalidRequestErrorCode;
+        result.ErrorMessage = "target.characterGuid is required.";
+        return {};
+    }
+
+    if (!characterGuid->value.IsUint64())
+    {
+        result.ErrorCode = InvalidRequestErrorCode;
+        result.ErrorMessage = "target.characterGuid must be a positive integer.";
+        return {};
+    }
+
+    uint64 guid = characterGuid->value.GetUint64();
+    if (guid == 0)
+    {
+        result.ErrorCode = InvalidRequestErrorCode;
+        result.ErrorMessage = "target.characterGuid must be greater than zero.";
+        return {};
+    }
+
+    return guid;
+}
+
+Optional<RequestedDestination> ParseDestination(rapidjson::Value const& destination, ParseResult& result)
+{
+    if (!destination.IsObject())
+    {
+        result.ErrorCode = InvalidRequestErrorCode;
+        result.ErrorMessage = "destination must be a JSON object.";
+        return {};
+    }
+
+    if (destination.MemberCount() != 5)
+    {
+        result.ErrorCode = InvalidRequestErrorCode;
+        result.ErrorMessage = "destination must contain exactly map, x, y, z, and orientation.";
+        return {};
+    }
+
+    auto map = destination.FindMember("map");
+    auto x = destination.FindMember("x");
+    auto y = destination.FindMember("y");
+    auto z = destination.FindMember("z");
+    auto orientation = destination.FindMember("orientation");
+
+    if (map == destination.MemberEnd() || x == destination.MemberEnd() || y == destination.MemberEnd() || z == destination.MemberEnd() || orientation == destination.MemberEnd())
+    {
+        result.ErrorCode = InvalidRequestErrorCode;
+        result.ErrorMessage = "destination.map, destination.x, destination.y, destination.z, and destination.orientation are required.";
+        return {};
+    }
+
+    if (!map->value.IsUint())
+    {
+        result.ErrorCode = InvalidRequestErrorCode;
+        result.ErrorMessage = "destination.map must be a nonnegative integer.";
+        return {};
+    }
+
+    RequestedDestination parsedDestination;
+    parsedDestination.MapId = map->value.GetUint();
+
+    if (!TryParseFiniteFloat(x->value, parsedDestination.X) || !TryParseFiniteFloat(y->value, parsedDestination.Y)
+        || !TryParseFiniteFloat(z->value, parsedDestination.Z) || !TryParseFiniteFloat(orientation->value, parsedDestination.Orientation))
+    {
+        result.ErrorCode = InvalidRequestErrorCode;
+        result.ErrorMessage = "destination coordinates and orientation must be finite numeric values.";
+        return {};
+    }
+
+    return parsedDestination;
 }
 }
 
@@ -197,44 +303,57 @@ ParseResult ParseRequestBody(std::string_view body)
         }
 
         auto target = document.FindMember("target");
-        if (target == document.MemberEnd() || !target->value.IsObject())
+        if (target == document.MemberEnd())
         {
             result.ErrorCode = InvalidRequestErrorCode;
-            result.ErrorMessage = "target must be a JSON object.";
+            result.ErrorMessage = "target is required.";
             return result;
         }
 
-        if (target->value.MemberCount() != 1)
+        Optional<uint64> guid = ParseTargetCharacterGuid(target->value, result);
+        if (!guid)
+            return result;
+
+        result.Value.Target = RequestTarget{ *guid };
+        result.Success = true;
+        return result;
+    }
+
+    if (result.Value.Operation == CharacterMoveOperation)
+    {
+        if (document.MemberCount() != 5)
         {
             result.ErrorCode = InvalidRequestErrorCode;
-            result.ErrorMessage = "target must contain exactly characterGuid.";
+            result.ErrorMessage = "character.move requests must contain exactly schemaVersion, requestId, operation, target, and destination.";
             return result;
         }
 
-        auto characterGuid = target->value.FindMember("characterGuid");
-        if (characterGuid == target->value.MemberEnd())
+        auto target = document.FindMember("target");
+        if (target == document.MemberEnd())
         {
             result.ErrorCode = InvalidRequestErrorCode;
-            result.ErrorMessage = "target.characterGuid is required.";
+            result.ErrorMessage = "target is required.";
             return result;
         }
 
-        if (!characterGuid->value.IsUint64())
+        auto destination = document.FindMember("destination");
+        if (destination == document.MemberEnd())
         {
             result.ErrorCode = InvalidRequestErrorCode;
-            result.ErrorMessage = "target.characterGuid must be a positive integer.";
+            result.ErrorMessage = "destination is required.";
             return result;
         }
 
-        uint64 guid = characterGuid->value.GetUint64();
-        if (guid == 0)
-        {
-            result.ErrorCode = InvalidRequestErrorCode;
-            result.ErrorMessage = "target.characterGuid must be greater than zero.";
+        Optional<uint64> guid = ParseTargetCharacterGuid(target->value, result);
+        if (!guid)
             return result;
-        }
 
-        result.Value.Target = RequestTarget{ guid };
+        Optional<RequestedDestination> parsedDestination = ParseDestination(destination->value, result);
+        if (!parsedDestination)
+            return result;
+
+        result.Value.Target = RequestTarget{ *guid };
+        result.Value.Destination = *parsedDestination;
         result.Success = true;
         return result;
     }
@@ -298,6 +417,42 @@ std::string BuildCharacterStateSuccessResponse(Request const& request, Character
     liveState.AddMember("z", state.Z, allocator);
     liveState.AddMember("orientation", state.Orientation, allocator);
     result.AddMember("state", liveState.Move(), allocator);
+
+    document.AddMember("result", result.Move(), allocator);
+    document.AddMember("error", rapidjson::Value().SetNull(), allocator);
+
+    rapidjson::StringBuffer buffer;
+    rapidjson::Writer<rapidjson::StringBuffer> writer(buffer);
+    document.Accept(writer);
+    return buffer.GetString();
+}
+
+std::string BuildCharacterMoveSuccessResponse(Request const& request, CharacterState const& state, RequestedDestination const& destination, bool accepted)
+{
+    rapidjson::Document document;
+    auto& allocator = document.GetAllocator();
+    document.SetObject();
+
+    document.AddMember("schemaVersion", WowTest::SchemaVersion, allocator);
+    document.AddMember("requestId", rapidjson::Value(request.RequestId.c_str(), allocator), allocator);
+    document.AddMember("status", rapidjson::Value("success", allocator), allocator);
+    document.AddMember("operation", rapidjson::Value(request.Operation.c_str(), allocator), allocator);
+
+    rapidjson::Value result(rapidjson::kObjectType);
+
+    rapidjson::Value character(rapidjson::kObjectType);
+    character.AddMember("guid", state.CharacterGuid, allocator);
+    character.AddMember("name", rapidjson::Value(state.CharacterName.c_str(), allocator), allocator);
+    result.AddMember("character", character.Move(), allocator);
+
+    rapidjson::Value destinationValue(rapidjson::kObjectType);
+    destinationValue.AddMember("map", destination.MapId, allocator);
+    destinationValue.AddMember("x", destination.X, allocator);
+    destinationValue.AddMember("y", destination.Y, allocator);
+    destinationValue.AddMember("z", destination.Z, allocator);
+    destinationValue.AddMember("orientation", destination.Orientation, allocator);
+    result.AddMember("destination", destinationValue.Move(), allocator);
+    result.AddMember("accepted", accepted, allocator);
 
     document.AddMember("result", result.Move(), allocator);
     document.AddMember("error", rapidjson::Value().SetNull(), allocator);

@@ -28,6 +28,7 @@
 #include "LockedQueue.h"
 #include "ObjectGuid.h"
 #include "Optional.h"
+#include "WowTest/WowTestDispatch.h"
 #include "SharedDefines.h"
 #include "Timer.h"
 
@@ -761,7 +762,11 @@ class TC_GAME_API World
         static int32 GetVisibilityNotifyPeriodInArenas()    { return m_visibility_notify_periodInArenas;     }
 
         void ProcessCliCommands();
+        void ProcessWowTestDispatches();
         void QueueCliCommand(CliCommandHolder* commandHolder) { cliCmdQueue.add(commandHolder); }
+
+        WowTest::WorldThreadDispatcher& GetWowTestDispatchQueue() { return _wowTestDispatchQueue; }
+        WowTest::WorldThreadDispatcher const& GetWowTestDispatchQueue() const { return _wowTestDispatchQueue; }
 
         void ForceGameEventUpdate();
 
@@ -871,6 +876,7 @@ class TC_GAME_API World
 
         // CLI command holder to be thread safe
         LockedQueue<CliCommandHolder*> cliCmdQueue;
+        WowTest::WorldThreadDispatcher _wowTestDispatchQueue;
 
         // scheduled reset times
         time_t m_NextDailyQuestReset;

@@ -124,15 +124,8 @@ ParseResult ParseRequestBody(std::string_view body)
 
     if (!document.IsObject())
     {
-        result.ErrorCode = "invalid-request";
+        result.ErrorCode = InvalidRequestErrorCode;
         result.ErrorMessage = "Request body must be a JSON object.";
-        return result;
-    }
-
-    if (document.MemberCount() != 3)
-    {
-        result.ErrorCode = "invalid-request";
-        result.ErrorMessage = "Request body must contain exactly schemaVersion, requestId, and operation.";
         return result;
     }
 
@@ -142,28 +135,28 @@ ParseResult ParseRequestBody(std::string_view body)
 
     if (schemaVersion == document.MemberEnd() || requestId == document.MemberEnd() || operation == document.MemberEnd())
     {
-        result.ErrorCode = "invalid-request";
+        result.ErrorCode = InvalidRequestErrorCode;
         result.ErrorMessage = "Request body is missing one or more required fields.";
         return result;
     }
 
     if (!schemaVersion->value.IsUint())
     {
-        result.ErrorCode = "invalid-request";
+        result.ErrorCode = InvalidRequestErrorCode;
         result.ErrorMessage = "schemaVersion must be an unsigned integer.";
         return result;
     }
 
     if (!requestId->value.IsString() || requestId->value.GetStringLength() == 0)
     {
-        result.ErrorCode = "invalid-request";
+        result.ErrorCode = InvalidRequestErrorCode;
         result.ErrorMessage = "requestId must be a nonempty string.";
         return result;
     }
 
     if (!operation->value.IsString() || operation->value.GetStringLength() == 0)
     {
-        result.ErrorCode = "invalid-request";
+        result.ErrorCode = InvalidRequestErrorCode;
         result.ErrorMessage = "operation must be a nonempty string.";
         return result;
     }
@@ -176,18 +169,100 @@ ParseResult ParseRequestBody(std::string_view body)
 
     if (result.Value.SchemaVersion != SchemaVersion)
     {
-        result.ErrorCode = "unsupported-schema-version";
+        result.ErrorCode = UnsupportedSchemaVersionErrorCode;
         result.ErrorMessage = "Only schemaVersion 1 is supported.";
         return result;
     }
 
-    if (result.Value.Operation != HealthOperation)
+    if (result.Value.Operation == HealthOperation)
     {
-        result.ErrorCode = "unknown-operation";
-        result.ErrorMessage = "Unsupported operation requested.";
+        if (document.MemberCount() != 3)
+        {
+            result.ErrorCode = InvalidRequestErrorCode;
+            result.ErrorMessage = "Health requests must contain only schemaVersion, requestId, and operation.";
+            return result;
+        }
+
+        result.Success = true;
         return result;
     }
 
+    if (result.Value.Operation == CharacterGetStateOperation)
+    {
+        if (document.MemberCount() != 4)
+        {
+            result.ErrorCode = InvalidRequestErrorCode;
+            result.ErrorMessage = "character.get-state requests must contain exactly schemaVersion, requestId, operation, and target.";
+            return result;
+        }
+
+        auto target = document.FindMember("target");
+        if (target == document.MemberEnd() || !target->value.IsObject())
+        {
+            result.ErrorCode = InvalidRequestErrorCode;
+            result.ErrorMessage = "target must be a JSON object.";
+            return result;
+        }
+
+        if (target->value.MemberCount() != 1)
+        {
+            result.ErrorCode = InvalidRequestErrorCode;
+            result.ErrorMessage = "target must contain exactly characterGuid.";
+            return result;
+        }
+
+        auto characterGuid = target->value.FindMember("characterGuid");
+        if (characterGuid == target->value.MemberEnd())
+        {
+            result.ErrorCode = InvalidRequestErrorCode;
+            result.ErrorMessage = "target.characterGuid is required.";
+            return result;
+        }
+
+        if (!characterGuid->value.IsUint64())
+        {
+            result.ErrorCode = InvalidRequestErrorCode;
+            result.ErrorMessage = "target.characterGuid must be a positive integer.";
+            return result;
+        }
+
+        uint64 guid = characterGuid->value.GetUint64();
+        if (guid == 0)
+        {
+            result.ErrorCode = InvalidRequestErrorCode;
+            result.ErrorMessage = "target.characterGuid must be greater than zero.";
+            return result;
+        }
+
+        result.Value.Target = RequestTarget{ guid };
+        result.Success = true;
+        return result;
+    }
+
+    if (document.MemberCount() != 3)
+    {
+        result.ErrorCode = InvalidRequestErrorCode;
+        result.ErrorMessage = "Unsupported operation requests must not include additional fields.";
+        return result;
+    }
+
+    result.ErrorCode = UnknownOperationErrorCode;
+    result.ErrorMessage = "Unsupported operation requested.";
+    return result;
+}
+
+DispatchResult ValidateCharacterGetStateTarget(uint64 configuredAllowedGuid, uint64 requestedGuid)
+{
+    if (configuredAllowedGuid == 0 || configuredAllowedGuid != requestedGuid)
+    {
+        DispatchResult result;
+        result.Success = false;
+        result.ErrorCode = TargetNotAllowedErrorCode;
+        result.ErrorMessage = "The requested character is not allowed for WowTest state access.";
+        return result;
+    }
+
+    DispatchResult result;
     result.Success = true;
     return result;
 }
@@ -195,6 +270,42 @@ ParseResult ParseRequestBody(std::string_view body)
 std::string BuildHealthSuccessResponse(Request const& request)
 {
     return SerializeResponse(request.RequestId, request.Operation, true, "worldserver", "ready", {}, {});
+}
+
+std::string BuildCharacterStateSuccessResponse(Request const& request, CharacterState const& state)
+{
+    rapidjson::Document document;
+    auto& allocator = document.GetAllocator();
+    document.SetObject();
+
+    document.AddMember("schemaVersion", WowTest::SchemaVersion, allocator);
+    document.AddMember("requestId", rapidjson::Value(request.RequestId.c_str(), allocator), allocator);
+    document.AddMember("status", rapidjson::Value("success", allocator), allocator);
+    document.AddMember("operation", rapidjson::Value(request.Operation.c_str(), allocator), allocator);
+
+    rapidjson::Value result(rapidjson::kObjectType);
+
+    rapidjson::Value character(rapidjson::kObjectType);
+    character.AddMember("guid", state.CharacterGuid, allocator);
+    character.AddMember("name", rapidjson::Value(state.CharacterName.c_str(), allocator), allocator);
+    result.AddMember("character", character.Move(), allocator);
+
+    rapidjson::Value liveState(rapidjson::kObjectType);
+    liveState.AddMember("map", state.MapId, allocator);
+    liveState.AddMember("instanceId", state.InstanceId, allocator);
+    liveState.AddMember("x", state.X, allocator);
+    liveState.AddMember("y", state.Y, allocator);
+    liveState.AddMember("z", state.Z, allocator);
+    liveState.AddMember("orientation", state.Orientation, allocator);
+    result.AddMember("state", liveState.Move(), allocator);
+
+    document.AddMember("result", result.Move(), allocator);
+    document.AddMember("error", rapidjson::Value().SetNull(), allocator);
+
+    rapidjson::StringBuffer buffer;
+    rapidjson::Writer<rapidjson::StringBuffer> writer(buffer);
+    document.Accept(writer);
+    return buffer.GetString();
 }
 
 std::string BuildErrorResponse(Optional<std::string> requestId, Optional<std::string> operation, std::string_view errorCode, std::string_view errorMessage)

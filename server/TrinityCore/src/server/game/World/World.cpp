@@ -198,6 +198,8 @@ World::~World()
     while (cliCmdQueue.next(command))
         delete command;
 
+    _wowTestDispatchQueue.Shutdown();
+
     VMAP::VMapFactory::clear();
     MMAP::MMapFactory::clear();
 
@@ -2898,6 +2900,11 @@ void World::Update(uint32 diff)
     }
 
     {
+        TC_METRIC_TIMER("world_update_time", TC_METRIC_TAG("type", "Process WowTest dispatches"));
+        ProcessWowTestDispatches();
+    }
+
+    {
         TC_METRIC_TIMER("world_update_time", TC_METRIC_TAG("type", "Update world scripts"));
         sScriptMgr->OnWorldUpdate(diff);
     }
@@ -3489,6 +3496,11 @@ void World::ProcessCliCommands()
             command->m_commandFinished(callbackArg, !handler.HasSentErrorMessage());
         delete command;
     }
+}
+
+void World::ProcessWowTestDispatches()
+{
+    _wowTestDispatchQueue.Process();
 }
 
 void World::SendAutoBroadcast()

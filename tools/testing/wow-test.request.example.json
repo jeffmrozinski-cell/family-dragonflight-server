@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "requestId": "round-trip-1",
+  "scenario": "character.move-round-trip",
+  "runtime": {
+    "server": "ensure-ready",
+    "client": "ensure-running",
+    "cleanup": "started-by-run"
+  },
+  "target": {
+    "characterGuid": 8
+  },
+  "movement": {
+    "offset": {
+      "x": 3.0,
+      "y": 0.0,
+      "z": 0.0,
+      "orientation": 0.25
+    },
+    "positionTolerance": 0.05,
+    "orientationTolerance": 0.01
+  },
+  "timeouts": {
+    "requestSeconds": 5,
+    "readinessSeconds": 120,
+    "sessionSeconds": 300
+  }
+}

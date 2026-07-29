@@ -8,7 +8,7 @@ related:
 
 # WowTest Move Round Trip
 
-Use the local runner at tools/testing/Invoke-WowTestMoveRoundTrip.ps1 to validate same-map live movement for the allowlisted character.
+Use the local scenario command at tools/testing/wow-test.cmd (or tools/testing/wow-test.ps1) to run the versioned `character.move-round-trip` request. The legacy runner at tools/testing/Invoke-WowTestMoveRoundTrip.ps1 remains the movement execution core.
 
 Verified behavior:
 
@@ -21,6 +21,12 @@ Verified behavior:
 - The runner uses bounded `character.get-state` polling to verify both destination arrival and restoration.
 - The runner always attempts restoration after a move request attempt, including ambiguous transport-failure cases.
 - The runner reports primary and cleanup outcomes independently.
+- Runtime convergence now detects existing process state for bnetserver, worldserver, and the canonical Firestorm client before mutation.
+- Runtime policy now supports `server = ensure-ready|reuse-if-running|not-required`, `client = ensure-running|reuse-if-running|not-required`, and `cleanup = none|started-by-run|all-requested-processes`.
+- Duplicate bnetserver/worldserver detection fails closed with structured errors.
+- `ensure-ready` starts only missing server processes through ops/01-start-servers.ps1 and waits for bounded readiness.
+- Client `ensure-running` launches the canonical Firestorm executable through ops/02-launch-client.ps1 and waits for bounded manual session convergence.
+- Runtime ownership fields now separate reused, startedByRun, restartedByRun, and stoppedByRun.
 - Verified local validation used position tolerance `0.05`, orientation tolerance `0.01`, and request timeout `5` seconds.
 - Two consecutive live round-trip runs succeeded without manual repair between runs.
 - In both runs, the second run began from the original restored state.

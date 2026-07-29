@@ -1,9 +1,17 @@
-﻿$root = Split-Path -Parent $PSScriptRoot
+﻿[CmdletBinding()]
+param(
+    [bool]$StartBnet = $true,
+    [bool]$StartWorld = $true
+)
+
+$root = Split-Path -Parent $PSScriptRoot
 $bin = Join-Path $root "runtime\bin"
 $out = Join-Path $root "out.txt"
 
 "===== start bnetserver and worldserver =====" | Set-Content $out -Encoding UTF8
 "Generated: $(Get-Date)" | Add-Content $out
+"StartBnet: $StartBnet" | Add-Content $out
+"StartWorld: $StartWorld" | Add-Content $out
 
 "===== preflight paths =====" | Add-Content $out
 $paths = @(
@@ -23,25 +31,35 @@ foreach ($p in $paths) {
     }
 }
 
-"===== starting bnetserver in its own window =====" | Add-Content $out
-Start-Process powershell.exe -WorkingDirectory $bin -ArgumentList @(
-    "-NoExit",
-    "-ExecutionPolicy", "Bypass",
-    "-Command",
-    "& '.\bnetserver.exe'"
-)
+if ($StartBnet) {
+    "===== starting bnetserver in its own window =====" | Add-Content $out
+    Start-Process powershell.exe -WorkingDirectory $bin -ArgumentList @(
+        "-NoExit",
+        "-ExecutionPolicy", "Bypass",
+        "-Command",
+        "& '.\bnetserver.exe'"
+    )
 
-Start-Sleep -Seconds 6
+    Start-Sleep -Seconds 6
+}
+else {
+    "===== bnetserver start skipped =====" | Add-Content $out
+}
 
-"===== starting worldserver in its own window =====" | Add-Content $out
-Start-Process powershell.exe -WorkingDirectory $bin -ArgumentList @(
-    "-NoExit",
-    "-ExecutionPolicy", "Bypass",
-    "-Command",
-    "& '.\worldserver.exe'"
-)
+if ($StartWorld) {
+    "===== starting worldserver in its own window =====" | Add-Content $out
+    Start-Process powershell.exe -WorkingDirectory $bin -ArgumentList @(
+        "-NoExit",
+        "-ExecutionPolicy", "Bypass",
+        "-Command",
+        "& '.\worldserver.exe'"
+    )
 
-Start-Sleep -Seconds 12
+    Start-Sleep -Seconds 12
+}
+else {
+    "===== worldserver start skipped =====" | Add-Content $out
+}
 
 "===== process check =====" | Add-Content $out
 Get-Process bnetserver,worldserver -ErrorAction SilentlyContinue |

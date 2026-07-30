@@ -26,7 +26,10 @@ Verified behavior:
 - Duplicate bnetserver/worldserver detection fails closed with structured errors.
 - `ensure-ready` starts only missing server processes through ops/01-start-servers.ps1 and waits for bounded readiness.
 - Client `ensure-running` launches the canonical Firestorm executable through ops/02-launch-client.ps1 and waits for bounded manual session convergence.
-- Runtime ownership fields now separate reused, startedByRun, restartedByRun, and stoppedByRun.
+- Runtime ownership fields now separate reused, startedByRun, and stoppedByRun.
+- Mutable runtime execution is serialized by a repository-specific named mutex; concurrent runs that miss the bounded acquisition window fail with `RUNTIME: runtime-lock-unavailable`.
+- Active-run and wait-state metadata files are diagnostic only; status validates owner PID liveness before reporting active wait/running states.
+- Launcher-to-child ownership handoff inference remains deferred and is intentionally out of scope for this increment.
 - Verified local validation used position tolerance `0.05`, orientation tolerance `0.01`, and request timeout `5` seconds.
 - Two consecutive live round-trip runs succeeded without manual repair between runs.
 - In both runs, the second run began from the original restored state.

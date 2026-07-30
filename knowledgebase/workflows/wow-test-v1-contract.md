@@ -13,6 +13,7 @@ related:
 
 Supported command surface:
 
+- `powershell -NoProfile -ExecutionPolicy Bypass -File tools/testing/wow-test.ps1 run --json-file <path>`
 - `tools/testing/wow-test.cmd run --json-file <path>`
 - `Get-Content <path> -Raw | powershell -NoProfile -ExecutionPolicy Bypass -File tools/testing/wow-test.ps1 run -Stdin`
 
@@ -84,7 +85,6 @@ Token and endpoint live in local ignored `tools/testing/wowtest.config.local.jso
     "resolvedPolicy": {},
     "reused": [],
     "startedByRun": [],
-    "restartedByRun": [],
     "stoppedByRun": []
   },
   "phases": {
@@ -156,8 +156,30 @@ The result tracks:
 - `initial`: observed process/runtime state before mutation.
 - `reused`: healthy pre-existing processes reused without ownership transfer.
 - `startedByRun`: processes launched by this invocation.
-- `restartedByRun`: reserved for future explicit restart policy.
 - `stoppedByRun`: verified teardown performed by this invocation.
+
+Runtime execution serialization:
+
+- a repository-specific machine-local named mutex serializes mutable runtime execution;
+- the mutex is authoritative for exclusion across separate invocations;
+- active metadata files are diagnostic only and do not replace mutex ownership;
+- a concurrent run that cannot acquire the mutex within the bounded timeout fails with `RUNTIME: runtime-lock-unavailable` before runtime mutation.
+
+Wait/status behavior:
+
+- manual login wait state writes durable status markers for operator visibility;
+- status responses verify owner PID liveness before reporting `running` or `waiting-for-login`;
+- stale/dead-owner metadata is removed when detected.
+
+Deferred model note:
+
+- launcher-to-child ownership handoff inference remains deferred and is not part of v1 lock semantics.
+
+Direct invocation output contract:
+
+- machine-readable scenario result JSON is emitted on standard output;
+- operator status lines are host-only and kept separate from the JSON payload;
+- runtime transition/status text is concise and does not alter the JSON schema.
 
 ## Failure precedence
 
@@ -204,6 +226,7 @@ No free-form operations, shell commands, SQL, Lua, or GM command execution are e
 
 ## Follow-up tickets after this increment
 
+- explicit runtime restart policy and ownership reporting (`restartedByRun`) design;
 - generic scenario composition model;
 - noninteractive login/session convergence design;
 - client addon observation channel;

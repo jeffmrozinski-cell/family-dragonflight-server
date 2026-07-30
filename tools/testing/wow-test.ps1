@@ -1,10 +1,11 @@
 [CmdletBinding(DefaultParameterSetName = 'Run')]
 param(
     [Parameter(Position = 0)]
-    [ValidateSet('run')]
+    [ValidateSet('run', 'status')]
     [string]$Command = 'run',
 
     [Parameter(ParameterSetName = 'Run')]
+    [Alias('json-file')]
     [string]$JsonFile,
 
     [Parameter(ParameterSetName = 'Run')]
@@ -20,7 +21,11 @@ param(
 
     [Parameter(ParameterSetName = 'Run')]
     [ValidateSet('none', 'started-by-run', 'all-requested-processes')]
-    [string]$Cleanup
+    [string]$Cleanup,
+
+    [Parameter(ParameterSetName = 'Status')]
+    [Alias('request-id')]
+    [string]$RequestId
 )
 
 Set-StrictMode -Version Latest
@@ -38,6 +43,245 @@ $script:DefaultPolicy = [ordered]@{
 $script:ExitCodes = [ordered]@{
     PASS = 0
     FAIL = 1
+}
+
+$script:RuntimeLockTimeoutMilliseconds = 10000
+
+function Get-UtcNow {
+    return [DateTime]::UtcNow
+}
+
+function Get-CurrentProcessId {
+    return $PID
+}
+
+function Test-ProcessIdAlive {
+    param([Parameter(Mandatory = $true)][int]$ProcessId)
+
+    return @(Get-Process -Id $ProcessId -ErrorAction SilentlyContinue).Count -eq 1
+}
+
+function Get-WowTestResultsDirectory {
+    $path = Resolve-AbsolutePath -Path 'tools/testing/results'
+    if (-not (Test-Path -LiteralPath $path)) {
+        New-Item -ItemType Directory -Path $path | Out-Null
+    }
+
+    return $path
+}
+
+function Get-RepositoryRootPath {
+    return [System.IO.Path]::GetFullPath((Join-Path -Path $PSScriptRoot -ChildPath '..\..'))
+}
+
+function Get-RuntimeLockName {
+    $repoRoot = (Get-RepositoryRootPath).ToLowerInvariant()
+    $bytes = [System.Text.Encoding]::UTF8.GetBytes($repoRoot)
+    $hasher = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $hash = $hasher.ComputeHash($bytes)
+    }
+    finally {
+        $hasher.Dispose()
+    }
+
+    $hex = -join ($hash | ForEach-Object { $_.ToString('x2') })
+    return ('Local\wow-test-runtime-{0}' -f $hex.Substring(0, 24))
+}
+
+function Get-RuntimeActiveRunPath {
+    return (Join-Path (Get-WowTestResultsDirectory) 'wow-test-runtime-active.json')
+}
+
+function Write-RuntimeActiveRun {
+    param(
+        [Parameter(Mandatory = $true)][string]$RequestId,
+        [Parameter(Mandatory = $true)][int]$OwningPid,
+        [Parameter(Mandatory = $true)][string]$State,
+        [Parameter(Mandatory = $true)][DateTime]$StartedUtc,
+        [Parameter(Mandatory = $true)][string]$ResultArtifactPath,
+        [string]$LockName,
+        [bool]$RecoveredAbandonedMutex = $false
+    )
+
+    $payload = [ordered]@{
+        requestId = $RequestId
+        owningPid = $OwningPid
+        state = $State
+        startedUtc = $StartedUtc.ToString('o')
+        lastUpdatedUtc = (Get-UtcNow).ToString('o')
+        resultArtifactPath = $ResultArtifactPath
+        lockName = $LockName
+        recoveredAbandonedMutex = $RecoveredAbandonedMutex
+    }
+
+    Write-JsonFile -Path (Get-RuntimeActiveRunPath) -Payload $payload -Depth 8
+}
+
+function Remove-RuntimeActiveRunIfExists {
+    Remove-FileIfExists -Path (Get-RuntimeActiveRunPath)
+}
+
+function Set-RuntimeActiveRunState {
+    param(
+        [Parameter(Mandatory = $true)][string]$RequestId,
+        [Parameter(Mandatory = $true)][int]$OwningPid,
+        [Parameter(Mandatory = $true)][DateTime]$StartedUtc,
+        [Parameter(Mandatory = $true)][string]$ResultArtifactPath,
+        [Parameter(Mandatory = $true)][string]$State,
+        [string]$LockName,
+        [bool]$RecoveredAbandonedMutex = $false
+    )
+
+    if ([string]::IsNullOrWhiteSpace($LockName) -or -not $RecoveredAbandonedMutex) {
+        $existingPath = Get-RuntimeActiveRunPath
+        if (Test-Path -LiteralPath $existingPath) {
+            try {
+                $existing = Get-Content -LiteralPath $existingPath -Raw | ConvertFrom-Json
+                if ([string]::IsNullOrWhiteSpace($LockName)) {
+                    $LockName = [string]$existing.lockName
+                }
+                if (-not $RecoveredAbandonedMutex) {
+                    $RecoveredAbandonedMutex = [bool]$existing.recoveredAbandonedMutex
+                }
+            }
+            catch {
+                # Best-effort metadata enrichment only.
+            }
+        }
+    }
+
+    Write-RuntimeActiveRun -RequestId $RequestId -OwningPid $OwningPid -State $State -StartedUtc $StartedUtc -ResultArtifactPath $ResultArtifactPath -LockName $LockName -RecoveredAbandonedMutex:$RecoveredAbandonedMutex
+}
+
+function Acquire-RuntimeLock {
+    param([Parameter(Mandatory = $true)][int]$TimeoutMilliseconds)
+
+    $name = Get-RuntimeLockName
+    $mutex = New-Object System.Threading.Mutex($false, $name)
+    $acquired = $false
+    $abandoned = $false
+
+    try {
+        try {
+            $acquired = $mutex.WaitOne($TimeoutMilliseconds)
+        }
+        catch [System.Threading.AbandonedMutexException] {
+            $acquired = $true
+            $abandoned = $true
+        }
+
+        if (-not $acquired) {
+            throw 'RUNTIME: runtime-lock-unavailable'
+        }
+
+        return [ordered]@{
+            mutex = $mutex
+            name = $name
+            abandoned = $abandoned
+        }
+    }
+    catch {
+        if (-not $acquired) {
+            $mutex.Dispose()
+        }
+        throw
+    }
+}
+
+function Release-RuntimeLock {
+    param($LockHandle)
+
+    if (-not $LockHandle) {
+        return
+    }
+
+    try {
+        if ($LockHandle.mutex) {
+            $LockHandle.mutex.ReleaseMutex()
+        }
+    }
+    finally {
+        if ($LockHandle.mutex) {
+            $LockHandle.mutex.Dispose()
+        }
+    }
+}
+
+function ConvertTo-FileSafeName {
+    param([Parameter(Mandatory = $true)][string]$Value)
+
+    return ($Value -replace '[^A-Za-z0-9_.-]', '_')
+}
+
+function Get-ActiveStatusPath {
+    param([Parameter(Mandatory = $true)][string]$RequestId)
+
+    $safe = ConvertTo-FileSafeName -Value $RequestId
+    return (Join-Path (Get-WowTestResultsDirectory) ("wow-test-active-{0}.json" -f $safe))
+}
+
+function New-ResultArtifactPath {
+    param([Parameter(Mandatory = $true)][string]$RequestId)
+
+    $safe = ConvertTo-FileSafeName -Value $RequestId
+    $stamp = (Get-UtcNow).ToString('yyyyMMddTHHmmssfffZ')
+    return (Join-Path (Get-WowTestResultsDirectory) ("wow-test-result-{0}-{1}.json" -f $safe, $stamp))
+}
+
+function Find-LatestResultArtifactPath {
+    param([Parameter(Mandatory = $true)][string]$RequestId)
+
+    $safe = ConvertTo-FileSafeName -Value $RequestId
+    $items = @(Get-ChildItem -Path (Get-WowTestResultsDirectory) -Filter ("wow-test-result-{0}-*.json" -f $safe) -ErrorAction SilentlyContinue | Sort-Object LastWriteTimeUtc -Descending)
+    if ($items.Count -eq 0) {
+        return $null
+    }
+
+    return $items[0].FullName
+}
+
+function Write-JsonFile {
+    param(
+        [Parameter(Mandatory = $true)][string]$Path,
+        [Parameter(Mandatory = $true)]$Payload,
+        [int]$Depth = 14
+    )
+
+    ($Payload | ConvertTo-Json -Depth $Depth) | Set-Content -LiteralPath $Path -Encoding UTF8
+}
+
+function Remove-FileIfExists {
+    param([Parameter(Mandatory = $true)][string]$Path)
+
+    Remove-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
+}
+
+function Write-ActiveStatus {
+    param(
+        [Parameter(Mandatory = $true)][string]$RequestId,
+        [Parameter(Mandatory = $true)][int64]$CharacterGuid,
+        [Parameter(Mandatory = $true)][int]$ProcessId,
+        [Parameter(Mandatory = $true)][DateTime]$StartedUtc,
+        [Parameter(Mandatory = $true)][DateTime]$DeadlineUtc,
+        [Parameter(Mandatory = $true)][DateTime]$LastPollUtc,
+        [Parameter(Mandatory = $true)][string]$State,
+        [Parameter(Mandatory = $true)][string]$ActiveStatusPath,
+        [Parameter(Mandatory = $true)][string]$ResultArtifactPath
+    )
+
+    $payload = [ordered]@{
+        requestId = $RequestId
+        processId = $ProcessId
+        state = $State
+        characterGuid = $CharacterGuid
+        startedUtc = $StartedUtc.ToString('o')
+        deadlineUtc = $DeadlineUtc.ToString('o')
+        lastPollUtc = $LastPollUtc.ToString('o')
+        resultArtifactPath = $ResultArtifactPath
+    }
+
+    Write-JsonFile -Path $ActiveStatusPath -Payload $payload -Depth 8
 }
 
 function Resolve-AbsolutePath {
@@ -91,7 +335,7 @@ function Assert-ExactObjectKeys {
         [Parameter(Mandatory = $true)][string]$Path
     )
 
-    $actual = @($Object.PSObject.Properties.Name)
+    $actual = @($Object.PSObject.Properties | ForEach-Object { $_.Name })
     foreach ($name in $actual) {
         if ($name -notin $Expected) {
             throw "SCHEMA: unknown field '$Path.$name'."
@@ -107,6 +351,12 @@ function Assert-ExactObjectKeys {
 
 function Get-CanonicalClientPath {
     return 'C:\Games\WoW 10.2.7 - Firestorm\WoW 10.2.7 - Firestorm.exe'
+}
+
+function Write-OperatorStatus {
+    param([Parameter(Mandatory = $true)][string]$Message)
+
+    [Console]::Error.WriteLine($Message)
 }
 
 function New-Phase {
@@ -146,6 +396,57 @@ function Get-ProcessInstances {
     param([Parameter(Mandatory = $true)][string]$Name)
 
     return @(Get-Process -Name $Name -ErrorAction SilentlyContinue)
+}
+
+function Get-ClientProcessMatchesByPath {
+    param([Parameter(Mandatory = $true)][string]$ClientPath)
+
+    $matches = New-Object System.Collections.Generic.List[object]
+    foreach ($proc in @(Get-Process -ErrorAction SilentlyContinue)) {
+        $procPath = $null
+        try {
+            $procPath = $proc.Path
+        }
+        catch {
+            $procPath = $null
+        }
+
+        if ([string]::IsNullOrWhiteSpace($procPath)) {
+            continue
+        }
+
+        if ([string]::Equals([System.IO.Path]::GetFullPath($procPath), [System.IO.Path]::GetFullPath($ClientPath), [System.StringComparison]::OrdinalIgnoreCase)) {
+            $matches.Add($proc) | Out-Null
+        }
+    }
+
+    return @($matches.ToArray())
+}
+
+function Test-ProcessIdMatchesPath {
+    param(
+        [Parameter(Mandatory = $true)][int]$ProcessId,
+        [Parameter(Mandatory = $true)][string]$ExpectedPath
+    )
+
+    $proc = Get-Process -Id $ProcessId -ErrorAction SilentlyContinue
+    if (-not $proc) {
+        return $false
+    }
+
+    $procPath = $null
+    try {
+        $procPath = $proc.Path
+    }
+    catch {
+        return $false
+    }
+
+    if ([string]::IsNullOrWhiteSpace($procPath)) {
+        return $false
+    }
+
+    return [string]::Equals([System.IO.Path]::GetFullPath($procPath), [System.IO.Path]::GetFullPath($ExpectedPath), [System.StringComparison]::OrdinalIgnoreCase)
 }
 
 function Test-PortReady {
@@ -197,7 +498,13 @@ function Get-RuntimeState {
     $client = New-ProcessDescriptor -Name 'WoW 10.2.7 - Firestorm' -ExpectedPath $ClientPath -Ports @()
 
     foreach ($entry in @($bnet, $world, $client)) {
-        $instances = @(Get-ProcessInstances -Name $entry.name)
+        $instances = if ($entry.name -eq 'WoW 10.2.7 - Firestorm') {
+            @(Get-ClientProcessMatchesByPath -ClientPath $ClientPath)
+        }
+        else {
+            @(Get-ProcessInstances -Name $entry.name)
+        }
+        $instances = @($instances)
         $entry.count = $instances.Count
         $entry.pids = @($instances | ForEach-Object { $_.Id })
         $startTime = $null
@@ -341,11 +648,34 @@ function Wait-ForCharacterOnline {
         [Parameter(Mandatory = $true)][string]$Token,
         [Parameter(Mandatory = $true)][int]$RequestSeconds,
         [Parameter(Mandatory = $true)][int64]$CharacterGuid,
-        [Parameter(Mandatory = $true)][int]$SessionSeconds
+        [Parameter(Mandatory = $true)][int]$SessionSeconds,
+        [Parameter(Mandatory = $true)][string]$RequestId,
+        [Parameter(Mandatory = $true)][int]$ProcessId,
+        [Parameter(Mandatory = $true)][string]$ActiveStatusPath,
+        [Parameter(Mandatory = $true)][string]$ResultArtifactPath,
+        [Parameter(Mandatory = $true)][DateTime]$ActiveRunStartedUtc,
+        [int]$OwnedClientPid,
+        [string]$OwnedClientPath
     )
 
-    $deadline = [DateTime]::UtcNow.AddSeconds($SessionSeconds)
-    while ([DateTime]::UtcNow -lt $deadline) {
+    $started = Get-UtcNow
+    $deadline = $started.AddSeconds($SessionSeconds)
+    Set-RuntimeActiveRunState -RequestId $RequestId -OwningPid $ProcessId -StartedUtc $ActiveRunStartedUtc -ResultArtifactPath $ResultArtifactPath -State 'waiting-for-login'
+
+    # The durable marker proves an active process is waiting for manual login.
+    Write-ActiveStatus -RequestId $RequestId -CharacterGuid $CharacterGuid -ProcessId $ProcessId -StartedUtc $started -DeadlineUtc $deadline -LastPollUtc $started -State 'waiting-for-character-session' -ActiveStatusPath $ActiveStatusPath -ResultArtifactPath $ResultArtifactPath
+
+    while ((Get-UtcNow) -lt $deadline) {
+        $now = Get-UtcNow
+        Write-ActiveStatus -RequestId $RequestId -CharacterGuid $CharacterGuid -ProcessId $ProcessId -StartedUtc $started -DeadlineUtc $deadline -LastPollUtc $now -State 'waiting-for-character-session' -ActiveStatusPath $ActiveStatusPath -ResultArtifactPath $ResultArtifactPath
+        Set-RuntimeActiveRunState -RequestId $RequestId -OwningPid $ProcessId -StartedUtc $ActiveRunStartedUtc -ResultArtifactPath $ResultArtifactPath -State 'waiting-for-login'
+
+        if ($OwnedClientPid -gt 0 -and -not [string]::IsNullOrWhiteSpace($OwnedClientPath)) {
+            if (-not (Test-ProcessIdMatchesPath -ProcessId $OwnedClientPid -ExpectedPath $OwnedClientPath)) {
+                throw 'RUNTIME: owned client exited while waiting for character session.'
+            }
+        }
+
         $state = Test-CharacterOnline -Endpoint $Endpoint -Token $Token -RequestSeconds $RequestSeconds -CharacterGuid $CharacterGuid -RequestId ("session-online-{0}" -f [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())
         if ($state.state -eq 'online') {
             return $true
@@ -385,6 +715,28 @@ function Stop-RequestedProcesses {
     return Wait-ForReadiness -TimeoutSeconds $TimeoutSeconds -Probe {
         foreach ($name in $Names) {
             if ((Get-Process -Name $name -ErrorAction SilentlyContinue | Measure-Object).Count -gt 0) {
+                return $false
+            }
+        }
+
+        return $true
+    }
+}
+
+function Stop-RequestedProcessIds {
+    param(
+        [Parameter(Mandatory = $true)][int[]]$ProcessIds,
+        [Parameter(Mandatory = $true)][int]$TimeoutSeconds
+    )
+
+    $uniquePids = @($ProcessIds | Where-Object { $_ -gt 0 } | Sort-Object -Unique)
+    foreach ($pidToStop in $uniquePids) {
+        Stop-Process -Id $pidToStop -Force -ErrorAction SilentlyContinue
+    }
+
+    return Wait-ForReadiness -TimeoutSeconds $TimeoutSeconds -Probe {
+        foreach ($pidToCheck in $uniquePids) {
+            if (@(Get-Process -Id $pidToCheck -ErrorAction SilentlyContinue).Count -gt 0) {
                 return $false
             }
         }
@@ -545,8 +897,16 @@ function Invoke-MoveRoundTripScenario {
     param(
         [Parameter(Mandatory = $true)]$Request,
         [Parameter(Mandatory = $true)]$Policy,
-        [Parameter(Mandatory = $true)]$TokenConfig
+        [Parameter(Mandatory = $true)]$TokenConfig,
+        [string]$ResultArtifactPath,
+        [Nullable[DateTime]]$ActiveRunStartedUtc,
+        [string]$RuntimeLockName,
+        [bool]$RecoveredAbandonedMutex = $false
     )
+
+    if ([string]::IsNullOrWhiteSpace($ResultArtifactPath)) {
+        $ResultArtifactPath = New-ResultArtifactPath -RequestId $Request.requestId
+    }
 
     $phase = [ordered]@{
         runtimeDetection = (New-Phase -Name 'runtimeDetection')
@@ -565,12 +925,12 @@ function Invoke-MoveRoundTripScenario {
         resolvedPolicy = $Policy
         reused = @()
         startedByRun = @()
-        restartedByRun = @()
         stoppedByRun = @()
     }
 
     $diagnostics = New-Object System.Collections.Generic.List[object]
     $startedOwned = New-Object System.Collections.Generic.List[string]
+    $startedOwnedPids = New-Object System.Collections.Generic.List[int]
     $requestedProcessNames = @('bnetserver', 'worldserver')
     if ($Policy.client -ne 'not-required') {
         $requestedProcessNames += @('WoW 10.2.7 - Firestorm')
@@ -582,8 +942,23 @@ function Invoke-MoveRoundTripScenario {
 
     $scenarioStart = [System.Diagnostics.Stopwatch]::StartNew()
     $legacyRun = $null
+    $activeStatusPath = Get-ActiveStatusPath -RequestId $Request.requestId
+    $currentProcessId = Get-CurrentProcessId
+    $selectedClientPid = 0
+    $selectedClientPath = Get-CanonicalClientPath
+    $effectiveActiveRunStartedUtc = if ($null -eq $ActiveRunStartedUtc -or ([DateTime]$ActiveRunStartedUtc -eq [DateTime]::MinValue) ) {
+        Get-UtcNow
+    }
+    else {
+        [DateTime]$ActiveRunStartedUtc
+    }
+
+    if ($RecoveredAbandonedMutex) {
+        $diagnostics.Add([ordered]@{ category = 'runtime-lock'; state = 'recovered-abandoned'; detail = $RuntimeLockName }) | Out-Null
+    }
 
     try {
+        Set-RuntimeActiveRunState -RequestId $Request.requestId -OwningPid $currentProcessId -StartedUtc $effectiveActiveRunStartedUtc -ResultArtifactPath $ResultArtifactPath -State 'runtime-detection' -LockName $RuntimeLockName -RecoveredAbandonedMutex:$RecoveredAbandonedMutex
         $phase.runtimeDetection.status = 'running'
         $detectWatch = [System.Diagnostics.Stopwatch]::StartNew()
         $runtimeState = Get-RuntimeState -Endpoint $TokenConfig.endpoint -Token $TokenConfig.token -RequestSeconds $Request.timeouts.requestSeconds -ClientPath (Get-CanonicalClientPath)
@@ -600,6 +975,7 @@ function Invoke-MoveRoundTripScenario {
         }
 
         $phase.runtimePreparation.status = 'running'
+        Set-RuntimeActiveRunState -RequestId $Request.requestId -OwningPid $currentProcessId -StartedUtc $effectiveActiveRunStartedUtc -ResultArtifactPath $ResultArtifactPath -State 'runtime-preparation' -LockName $RuntimeLockName -RecoveredAbandonedMutex:$RecoveredAbandonedMutex
         $prepWatch = [System.Diagnostics.Stopwatch]::StartNew()
 
         $needStartBnet = $false
@@ -621,7 +997,7 @@ function Invoke-MoveRoundTripScenario {
             }
 
             if ($needStartBnet -or $needStartWorld) {
-                Write-Host 'runtime: starting missing server processes via ops/01-start-servers.ps1'
+                Write-OperatorStatus 'runtime: starting missing server processes via ops/01-start-servers.ps1'
                 Invoke-ServerStartScript -StartBnet:$needStartBnet -StartWorld:$needStartWorld | Out-Null
 
                 if ($needStartBnet) { $startedOwned.Add('bnetserver') | Out-Null }
@@ -645,16 +1021,62 @@ function Invoke-MoveRoundTripScenario {
 
         if ($Policy.client -eq 'ensure-running') {
             if ($runtimeState.client.state -eq 'absent') {
-                Write-Host 'runtime: launching canonical Firestorm client via ops/02-launch-client.ps1'
-                Invoke-ClientStartScript | Out-Null
-                $startedOwned.Add('WoW 10.2.7 - Firestorm') | Out-Null
+                $preLaunchMatches = @(Get-ClientProcessMatchesByPath -ClientPath $selectedClientPath)
+                if ($preLaunchMatches.Count -gt 1) {
+                    throw 'RUNTIME: duplicate-client-processes detected.'
+                }
+
+                if ($preLaunchMatches.Count -eq 1) {
+                    $selectedClientPid = [int]$preLaunchMatches[0].Id
+                }
+                else {
+                    Write-OperatorStatus 'runtime: launching canonical Firestorm client via ops/02-launch-client.ps1'
+                    Invoke-ClientStartScript | Out-Null
+
+                    $clientRegistered = Wait-ForReadiness -TimeoutSeconds ([Math]::Max(5, [Math]::Min($Request.timeouts.sessionSeconds, 30))) -Probe {
+                        $matchesNow = @(Get-ClientProcessMatchesByPath -ClientPath $selectedClientPath)
+                        return $matchesNow.Count -ge 1
+                    }
+
+                    if (-not $clientRegistered) {
+                        throw 'RUNTIME: launched client did not register within bounded startup window.'
+                    }
+
+                    $postLaunchMatches = @(Get-ClientProcessMatchesByPath -ClientPath $selectedClientPath)
+                    if ($postLaunchMatches.Count -gt 1) {
+                        throw 'RUNTIME: duplicate-client-processes detected after launch.'
+                    }
+
+                    if ($postLaunchMatches.Count -ne 1) {
+                        throw 'RUNTIME: launched client process could not be resolved.'
+                    }
+
+                    $selectedClientPid = [int]$postLaunchMatches[0].Id
+                    $startedOwned.Add('WoW 10.2.7 - Firestorm') | Out-Null
+                    $startedOwnedPids.Add($selectedClientPid) | Out-Null
+                }
             }
             elseif ($runtimeState.client.state -eq 'duplicated') {
-                throw 'RUNTIME: duplicated client process detected.'
+                throw 'RUNTIME: duplicate-client-processes detected.'
+            }
+            elseif ($runtimeState.client.state -eq 'running') {
+                $reuseMatches = @(Get-ClientProcessMatchesByPath -ClientPath $selectedClientPath)
+                if ($reuseMatches.Count -gt 1) {
+                    throw 'RUNTIME: duplicate-client-processes detected.'
+                }
+
+                if ($reuseMatches.Count -ne 1) {
+                    throw 'RUNTIME: client liveness changed unexpectedly before wait.'
+                }
+
+                $selectedClientPid = [int]$reuseMatches[0].Id
+            }
+            else {
+                throw 'RUNTIME: client is not in a reusable running state.'
             }
 
-            Write-Host 'action-required: complete manual login and character selection; waiting for online session within session timeout.'
-            $onlineReady = Wait-ForCharacterOnline -Endpoint $TokenConfig.endpoint -Token $TokenConfig.token -RequestSeconds $Request.timeouts.requestSeconds -CharacterGuid $Request.target.characterGuid -SessionSeconds $Request.timeouts.sessionSeconds
+            Write-OperatorStatus 'Please log in character Test.'
+            $onlineReady = Wait-ForCharacterOnline -Endpoint $TokenConfig.endpoint -Token $TokenConfig.token -RequestSeconds $Request.timeouts.requestSeconds -CharacterGuid $Request.target.characterGuid -SessionSeconds $Request.timeouts.sessionSeconds -RequestId $Request.requestId -ProcessId $currentProcessId -ActiveStatusPath $activeStatusPath -ResultArtifactPath $ResultArtifactPath -ActiveRunStartedUtc $effectiveActiveRunStartedUtc -OwnedClientPid $selectedClientPid -OwnedClientPath $selectedClientPath
             if (-not $onlineReady) {
                 throw 'RUNTIME: session timeout waiting for character to become online.'
             }
@@ -689,6 +1111,8 @@ function Invoke-MoveRoundTripScenario {
             $runnerScript = Resolve-AbsolutePath -Path 'tools/testing/Invoke-WowTestMoveRoundTrip.ps1'
             . $runnerScript
         }
+
+        Set-RuntimeActiveRunState -RequestId $Request.requestId -OwningPid $currentProcessId -StartedUtc $effectiveActiveRunStartedUtc -ResultArtifactPath $ResultArtifactPath -State 'scenario-execution' -LockName $RuntimeLockName -RecoveredAbandonedMutex:$RecoveredAbandonedMutex
 
         $legacyConfig = Convert-ScenarioToLegacyRunnerConfig -Request $Request -TokenConfig $TokenConfig
 
@@ -726,15 +1150,28 @@ function Invoke-MoveRoundTripScenario {
         $cleanupOutcome = [ordered]@{ status = 'not-run'; category = $null; message = $null }
     }
     finally {
+        Remove-FileIfExists -Path $activeStatusPath
         $runtime.startedByRun = @($startedOwned.ToArray())
 
         $phase.runtimeTeardown.status = 'running'
+        Set-RuntimeActiveRunState -RequestId $Request.requestId -OwningPid $currentProcessId -StartedUtc $effectiveActiveRunStartedUtc -ResultArtifactPath $ResultArtifactPath -State 'runtime-teardown' -LockName $RuntimeLockName -RecoveredAbandonedMutex:$RecoveredAbandonedMutex
         $teardownWatch = [System.Diagnostics.Stopwatch]::StartNew()
 
         try {
             if ($Policy.cleanup -eq 'started-by-run') {
                 if ($startedOwned.Count -gt 0) {
-                    $stopped = Stop-RequestedProcesses -Names @($startedOwned.ToArray()) -TimeoutSeconds $Request.timeouts.readinessSeconds
+                    $nonClientOwnedNames = @($startedOwned.ToArray() | Where-Object { $_ -ne 'WoW 10.2.7 - Firestorm' })
+                    $stoppedNames = $true
+                    if ($nonClientOwnedNames.Count -gt 0) {
+                        $stoppedNames = Stop-RequestedProcesses -Names $nonClientOwnedNames -TimeoutSeconds $Request.timeouts.readinessSeconds
+                    }
+
+                    $stoppedPids = $true
+                    if ($startedOwnedPids.Count -gt 0) {
+                        $stoppedPids = Stop-RequestedProcessIds -ProcessIds @($startedOwnedPids.ToArray()) -TimeoutSeconds $Request.timeouts.readinessSeconds
+                    }
+
+                    $stopped = ($stoppedNames -and $stoppedPids)
                     if (-not $stopped) {
                         throw 'TEARDOWN: failed to verify started-by-run process shutdown.'
                     }
@@ -806,21 +1243,217 @@ function Invoke-WowTestRun {
     $request = Parse-ScenarioRequest -Json $requestText
     $policy = Resolve-RuntimePolicy -Request $request -ServerOverride $ServerOverride -ClientOverride $ClientOverride -CleanupOverride $CleanupOverride
     $tokenConfig = Read-TokenConfig -Path 'tools/testing/wowtest.config.local.json'
+    $resultArtifactPath = New-ResultArtifactPath -RequestId $request.requestId
 
-    $result = Invoke-MoveRoundTripScenario -Request $request -Policy $policy -TokenConfig $tokenConfig
-    $json = $result | ConvertTo-Json -Depth 14
-    $json | Write-Output
+    $lockHandle = $null
+    $lockStartedUtc = Get-UtcNow
+    try {
+        $lockHandle = Acquire-RuntimeLock -TimeoutMilliseconds $script:RuntimeLockTimeoutMilliseconds
+        Set-RuntimeActiveRunState -RequestId $request.requestId -OwningPid (Get-CurrentProcessId) -StartedUtc $lockStartedUtc -ResultArtifactPath $resultArtifactPath -State 'runtime-detection' -LockName $lockHandle.name -RecoveredAbandonedMutex:$lockHandle.abandoned
+        if ($lockHandle.abandoned) {
+            Write-OperatorStatus ('runtime: recovered abandoned runtime lock {0}' -f $lockHandle.name)
+        }
 
-    if ($result.status -eq 'PASS') {
-        Write-Output ('wow-test: PASS requestId={0} scenario={1}' -f $result.requestId, $result.scenario)
-        return $script:ExitCodes.PASS
+        $result = Invoke-MoveRoundTripScenario -Request $request -Policy $policy -TokenConfig $tokenConfig -ResultArtifactPath $resultArtifactPath -ActiveRunStartedUtc $lockStartedUtc -RuntimeLockName $lockHandle.name -RecoveredAbandonedMutex:$lockHandle.abandoned
+    }
+    catch {
+        if ($_.Exception.Message -eq 'RUNTIME: runtime-lock-unavailable') {
+            $result = [ordered]@{
+                schemaVersion = 1
+                requestId = $request.requestId
+                scenario = $request.scenario
+                status = 'FAIL'
+                runtime = [ordered]@{
+                    initial = [ordered]@{}
+                    resolvedPolicy = $policy
+                    reused = @()
+                    startedByRun = @()
+                    stoppedByRun = @()
+                }
+                phases = [ordered]@{
+                    runtimeDetection = (New-Phase -Name 'runtimeDetection')
+                    runtimePreparation = (New-Phase -Name 'runtimePreparation')
+                    preflight = (New-Phase -Name 'preflight')
+                    snapshot = (New-Phase -Name 'snapshot')
+                    execute = (New-Phase -Name 'execute')
+                    destinationVerification = (New-Phase -Name 'destinationVerification')
+                    restoration = (New-Phase -Name 'restoration')
+                    restorationVerification = (New-Phase -Name 'restorationVerification')
+                    runtimeTeardown = (New-Phase -Name 'runtimeTeardown')
+                }
+                primaryOutcome = [ordered]@{ status = 'failed'; category = 'infrastructure-failure'; message = 'RUNTIME: runtime-lock-unavailable' }
+                cleanupOutcome = [ordered]@{ status = 'not-run'; category = $null; message = $null }
+                diagnostics = @(
+                    [ordered]@{ category = 'runtime-lock'; state = 'unavailable'; detail = ('timeoutMs={0}' -f $script:RuntimeLockTimeoutMilliseconds) }
+                )
+                timingMs = 0
+            }
+        }
+        else {
+            throw
+        }
+    }
+    finally {
+        if ($lockHandle) {
+            Remove-RuntimeActiveRunIfExists
+            Release-RuntimeLock -LockHandle $lockHandle
+        }
     }
 
-    Write-Output ('wow-test: FAIL requestId={0} scenario={1}' -f $result.requestId, $result.scenario)
-    return $script:ExitCodes.FAIL
+    $json = $result | ConvertTo-Json -Depth 14
+    Write-JsonFile -Path $resultArtifactPath -Payload $result -Depth 14
+
+    $exitCode = if ($result.status -eq 'PASS') { $script:ExitCodes.PASS } else { $script:ExitCodes.FAIL }
+    $statusText = ('wow-test: {0} requestId={1} scenario={2}' -f $result.status, $result.requestId, $result.scenario)
+
+    return [ordered]@{
+        exitCode = $exitCode
+        statusText = $statusText
+        result = $result
+        resultJson = $json
+        resultArtifactPath = $resultArtifactPath
+    }
+}
+
+function Get-RuntimeActiveRunIfAlive {
+    $runtimePath = Get-RuntimeActiveRunPath
+    if (-not (Test-Path -LiteralPath $runtimePath)) {
+        return $null
+    }
+
+    try {
+        $active = Get-Content -LiteralPath $runtimePath -Raw | ConvertFrom-Json
+    }
+    catch {
+        Remove-FileIfExists -Path $runtimePath
+        return $null
+    }
+
+    $ownerPid = 0
+    try {
+        $ownerPid = [int]$active.owningPid
+    }
+    catch {
+        $ownerPid = 0
+    }
+
+    if ($ownerPid -le 0 -or -not (Test-ProcessIdAlive -ProcessId $ownerPid)) {
+        Remove-FileIfExists -Path $runtimePath
+        return $null
+    }
+
+    return $active
+}
+
+function Get-StatusFromResult {
+    param([Parameter(Mandatory = $true)]$Result)
+
+    if ([string]$Result.status -eq 'PASS') {
+        return 'completed'
+    }
+
+    $message = ''
+    try {
+        $message = [string]$Result.primaryOutcome.message
+    }
+    catch {
+        $message = ''
+    }
+
+    if ($message -match 'session timeout') {
+        return 'timed-out'
+    }
+
+    return 'failed'
+}
+
+function Invoke-WowTestStatus {
+    param([Parameter(Mandatory = $true)][string]$RequestId)
+
+    $activePath = Get-ActiveStatusPath -RequestId $RequestId
+    $runtimeActive = Get-RuntimeActiveRunIfAlive
+    $latestResultPath = Find-LatestResultArtifactPath -RequestId $RequestId
+
+    if ($runtimeActive -and ([string]$runtimeActive.requestId -eq $RequestId)) {
+        $runtimeState = [string]$runtimeActive.state
+        $status = if ($runtimeState -eq 'waiting-for-login') { 'waiting-for-login' } else { 'running' }
+        return [ordered]@{
+            requestId = [string]$runtimeActive.requestId
+            status = $status
+            processId = [int]$runtimeActive.owningPid
+            activeStatusPath = (Get-RuntimeActiveRunPath)
+            resultArtifactPath = [string]$runtimeActive.resultArtifactPath
+            startedUtc = [string]$runtimeActive.startedUtc
+            deadlineUtc = $null
+            lastPollUtc = [string]$runtimeActive.lastUpdatedUtc
+        }
+    }
+
+    if (Test-Path -LiteralPath $activePath) {
+        $active = Get-Content -LiteralPath $activePath -Raw | ConvertFrom-Json
+        if (Test-ProcessIdAlive -ProcessId ([int]$active.processId)) {
+            $state = if ([string]$active.state -eq 'waiting-for-character-session') { 'waiting-for-login' } else { 'running' }
+            return [ordered]@{
+                requestId = $active.requestId
+                status = $state
+                processId = [int]$active.processId
+                activeStatusPath = $activePath
+                resultArtifactPath = [string]$active.resultArtifactPath
+                startedUtc = [string]$active.startedUtc
+                deadlineUtc = [string]$active.deadlineUtc
+                lastPollUtc = [string]$active.lastPollUtc
+            }
+        }
+
+        Remove-FileIfExists -Path $activePath
+    }
+
+    if ($latestResultPath) {
+        $result = Get-Content -LiteralPath $latestResultPath -Raw | ConvertFrom-Json
+        return [ordered]@{
+            requestId = [string]$result.requestId
+            status = (Get-StatusFromResult -Result $result)
+            processId = $null
+            activeStatusPath = $null
+            resultArtifactPath = $latestResultPath
+            startedUtc = $null
+            deadlineUtc = $null
+            lastPollUtc = $null
+        }
+    }
+
+    return [ordered]@{
+        requestId = $RequestId
+        status = 'not-found'
+        processId = $null
+        activeStatusPath = $null
+        resultArtifactPath = $null
+        startedUtc = $null
+        deadlineUtc = $null
+        lastPollUtc = $null
+    }
 }
 
 if (-not $env:WOW_TEST_DOT_SOURCE) {
-    $exitCode = Invoke-WowTestRun -JsonFile $JsonFile -Stdin:$Stdin -ServerOverride $Server -ClientOverride $Client -CleanupOverride $Cleanup
-    exit $exitCode
+    try {
+        if ($Command -eq 'status') {
+            if ([string]::IsNullOrWhiteSpace($RequestId)) {
+                throw 'CLI: status requires --request-id.'
+            }
+
+            $statusResult = Invoke-WowTestStatus -RequestId $RequestId
+            ($statusResult | ConvertTo-Json -Depth 8) | Write-Output
+            exit $script:ExitCodes.PASS
+        }
+
+        $run = Invoke-WowTestRun -JsonFile $JsonFile -Stdin:$Stdin -ServerOverride $Server -ClientOverride $Client -CleanupOverride $Cleanup
+        $run.resultJson | Write-Output
+        Write-OperatorStatus $run.statusText
+        Write-OperatorStatus ('wow-test: result artifact {0}' -f $run.resultArtifactPath)
+        exit ([int]$run.exitCode)
+    }
+    catch {
+        [Console]::Error.WriteLine(('wow-test: ERROR {0}' -f $_.Exception.Message))
+        exit $script:ExitCodes.FAIL
+    }
 }

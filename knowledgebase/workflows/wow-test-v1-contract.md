@@ -5,6 +5,7 @@ status: current
 related:
   - WowTest Control Plane
   - WowTest Move Round Trip
+  - WowTest Follow-Up Tickets
 ---
 
 # Wow-Test V1 Contract
@@ -24,6 +25,7 @@ Optional runtime policy overrides:
 - `--cleanup none|started-by-run|all-requested-processes`
 
 The command accepts only the scenario identifier `character.move-round-trip` in v1.
+Generic scenario composition is deferred to [wow-test-follow-up-tickets.md](wow-test-follow-up-tickets.md) (draft 1).
 
 ## Versioned request schema (v1)
 
@@ -203,6 +205,7 @@ Runtime teardown is policy-owned and runs after scenario execution path returns,
 
 V1 remains scenario-specific and allowlisted by identifier.
 No free-form operations, shell commands, SQL, Lua, or GM command execution are exposed.
+Restart orchestration beyond runtime convergence is deferred to [wow-test-follow-up-tickets.md](wow-test-follow-up-tickets.md) (draft 5).
 
 ## Future generic composition design questions (deferred)
 
@@ -225,6 +228,8 @@ No free-form operations, shell commands, SQL, Lua, or GM command execution are e
 - structured per-phase output suitable for machine parsing.
 
 ## Follow-up tickets after this increment
+
+Backlog-ready draft details are maintained in [wow-test-follow-up-tickets.md](wow-test-follow-up-tickets.md).
 
 - explicit runtime restart policy and ownership reporting (`restartedByRun`) design;
 - generic scenario composition model;

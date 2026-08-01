@@ -59,7 +59,7 @@ Title:
 - Design noninteractive local test login
 
 Problem statement:
-- Manual login/session convergence is currently required. This limits repeatability and unattended test execution for local runtime flows.
+- Manual convergence is no longer the only path; keyboard-local unattended login is now available when preconditions pass. Remaining gaps concern broader noninteractive strategies and fallback behavior when unattended prerequisites are unavailable.
 
 Architectural boundary inherited from issue #4:
 - Do not default to coordinate-based UI clicking.

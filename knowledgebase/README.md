@@ -10,6 +10,7 @@ This knowledgebase captures durable technical knowledge for the local Dragonflig
 knowledge/
   README.md
   INDEX.md
+  tooling/
   systems/
   workflows/
   diagnostics/
@@ -143,6 +144,12 @@ ops
 tickets
 sql\local-patches
 ai-docs
+```
+
+Testing infrastructure documentation entry point:
+
+```text
+knowledgebase/tooling/test-infrastructure/testing-infrastructure.md
 ```
 
 ## Naming

@@ -7,6 +7,11 @@ Start with [README.md](README.md).
 - [Character Persistence](systems/character-persistence.md)
 - [Player Starting State](systems/player-start-state.md)
 
+## Tooling
+- [Testing Infrastructure](tooling/test-infrastructure/testing-infrastructure.md)
+- [Character Position Offline Harness](tooling/test-infrastructure/character-position-offline-harness.md)
+- [WowTest Live Harness](tooling/test-infrastructure/wowtest-live-harness.md)
+
 ## Workflows
 - [Build Worldserver](workflows/build-worldserver.md)
 - [Deploy Runtime Binaries](workflows/deploy-runtime-binaries.md)

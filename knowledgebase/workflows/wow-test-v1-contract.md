@@ -134,7 +134,7 @@ Policy behavior:
 - `server = ensure-ready`: reuse healthy processes, start missing ones, wait for bounded readiness.
 - `server = reuse-if-running`: do not start; fail on duplicate.
 - `server = not-required`: no server lifecycle mutation.
-- `client = ensure-running`: launch canonical Firestorm client if absent, then wait for bounded manual login/session convergence.
+- `client = ensure-running`: launch canonical Firestorm client if absent, then wait for bounded session convergence through the resolved login policy (manual or keyboard-local unattended).
 - `client = reuse-if-running`: do not launch a second client.
 - `client = not-required`: scenario does not require client lifecycle.
 - `cleanup = none`: no teardown.
@@ -169,7 +169,7 @@ Runtime execution serialization:
 
 Wait/status behavior:
 
-- manual login wait state writes durable status markers for operator visibility;
+- login wait state writes durable status markers for operator visibility;
 - status responses verify owner PID liveness before reporting `running` or `waiting-for-login`;
 - stale/dead-owner metadata is removed when detected.
 
@@ -247,4 +247,4 @@ Future pet-battle scenarios should reuse the same loopback control plane and run
 
 - authoritative server assertions: control-plane responses (`health`, `character.get-state`, movement acceptance);
 - client addon observations: deferred channel for UI and combat-log derived observations;
-- human visual acceptance: manual login, selection, and on-screen confirmation steps that remain out of automation scope in v1.
+- human visual acceptance: on-screen confirmation steps that remain out of automation scope in v1.

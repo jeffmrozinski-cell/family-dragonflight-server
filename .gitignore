@@ -105,5 +105,6 @@ server/TrinityCore/**/*.bak
 # Local SQL harness config and artifacts
 /tools/testing/harness.config.local.json
 /tools/testing/wowtest.config.local.json
+/tools/testing/wowtest.keyboard.local.json
 /tools/testing/results/
 /tools/testing/recovery/

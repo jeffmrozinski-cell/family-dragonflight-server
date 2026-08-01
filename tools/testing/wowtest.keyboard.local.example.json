@@ -1,0 +1,10 @@
+{
+  "accountNameExpected": "REPLACE_ME",
+  "password": "REPLACE_ME",
+  "characterGuid": 0,
+  "characterName": "REPLACE_ME",
+  "loginSubmitDelayMilliseconds": 500,
+  "characterSelectDelaySeconds": 10,
+  "sessionTimeoutSeconds": 60,
+  "automationEnabled": false
+}

@@ -29,7 +29,21 @@ Verified behavior:
 - Runtime ownership fields now separate reused, startedByRun, and stoppedByRun.
 - Mutable runtime execution is serialized by a repository-specific named mutex; concurrent runs that miss the bounded acquisition window fail with `RUNTIME: runtime-lock-unavailable`.
 - Active-run and wait-state metadata files are diagnostic only; status validates owner PID liveness before reporting active wait/running states.
+- Keyboard-local login preflight uses authoritative server-side `account_last_played_character` for the exact current subregion `(region, battlegroup, realmId)` tied to the configured target character realm.
+- Keyboard-local preflight is fail-closed for missing, mismatched, or inconsistent current-subregion last-played state (`last-played-character-unavailable`, `last-played-character-mismatch`, `last-played-character-inconsistent`).
+- Keyboard-local preflight supports multi-character game accounts by validating configured GUID and name against current-subregion authoritative last-played state instead of requiring exactly one character on the account.
+- Client `lastCharacterIndex` is treated as diagnostic evidence only and is not an authoritative selector.
 - Launcher-to-child ownership handoff inference remains deferred and is intentionally out of scope for this increment.
+- Verified one-shot keyboard-local proof request `issue5-live-proof-1785547169094` completed with wrapper child exit code `0` and scenario status `PASS`.
+- Verified keyboard-local one-shot submission counts for that proof were exactly `password=1`, `loginEnter=1`, `characterEnter=1`.
+- Verified authoritative last-played gate passed for `GUID 8 / Test` under current-subregion enforcement in the keyboard-local preflight path.
+- Verified authoritative online transition occurred during the proof run (`character-session` diagnostic state `online`).
+- Verified move snapshot, execute, destination verification, restoration, restoration verification, and runtime teardown all completed successfully for the proof run.
+- Verified ownership-aware cleanup for that proof run: client classified as started-by-run then stopped-by-run; `bnetserver` and `worldserver` classified as reused.
+- Verified runtime and wait markers were cleared and runtime mutex was reacquirable after the proof run.
+- Verified post-cleanup authoritative polling (90-second bound, 5-second interval) reached offline immediately for `GUID 8 / Test` with measured first-offline duration `0` seconds and final detail `character-session-unavailable`.
+- The measured `0` second disappearance does not match the earlier approximately 60-second delayed-disappearance observation.
+- Wrapper launch contract now requires explicit argument escaping and an explicit working directory; stderr status lines are captured as diagnostics while child exit code remains the success/failure authority.
 - Verified local validation used position tolerance `0.05`, orientation tolerance `0.01`, and request timeout `5` seconds.
 - Two consecutive live round-trip runs succeeded without manual repair between runs.
 - In both runs, the second run began from the original restored state.
@@ -40,5 +54,5 @@ Current scope limits:
 - Movement is position-only.
 - The primitive and runner preserve the current map and instance context.
 - Cross-map movement is unsupported in v1.
-- Credential entry and character selection remain manual.
+- Credential entry and character selection are manual unless explicit keyboard-local policy is selected and all keyboard-local preconditions pass.
 - Generic scenario composition remains deferred.

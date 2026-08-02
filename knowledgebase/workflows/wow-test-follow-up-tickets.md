@@ -84,7 +84,8 @@ Explicit out-of-scope items:
 - Bypassing game/client authentication policies.
 
 Verified decisions/evidence inherited from issue #4:
-- v1 session convergence is bounded and currently manual.
+- v1 session convergence is bounded and supports manual or keyboard-local unattended login according to the resolved login policy.
+- keyboard-local login remains fail-closed and falls back clearly when its prerequisites are unavailable.
 - wait-state diagnostics and status liveness behavior are already implemented.
 
 Whether it blocks any other draft:

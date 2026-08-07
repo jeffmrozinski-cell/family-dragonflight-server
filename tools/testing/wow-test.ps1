@@ -1,7 +1,7 @@
 [CmdletBinding(DefaultParameterSetName = 'Run')]
 param(
     [Parameter(Position = 0)]
-    [ValidateSet('run', 'status')]
+    [ValidateSet('run', 'status', 'recover-owned-client')]
     [string]$Command = 'run',
 
     [Parameter(ParameterSetName = 'Run')]
@@ -28,6 +28,7 @@ param(
     [string]$Login,
 
     [Parameter(ParameterSetName = 'Status')]
+    [Parameter(ParameterSetName = 'Recovery')]
     [Alias('request-id')]
     [string]$RequestId
 )
@@ -53,6 +54,7 @@ $script:ExitCodes = [ordered]@{
 $script:RuntimeLockTimeoutMilliseconds = 10000
 $script:KeyboardLocalConfigPath = 'tools/testing/wowtest.keyboard.local.json'
 $script:KeyboardLocalPassword = $null
+$script:LastForegroundVerificationDiagnostics = $null
 
 function Get-UtcNow {
     return [DateTime]::UtcNow
@@ -107,9 +109,18 @@ function Write-RuntimeActiveRun {
         [Parameter(Mandatory = $true)][string]$State,
         [Parameter(Mandatory = $true)][DateTime]$StartedUtc,
         [Parameter(Mandatory = $true)][string]$ResultArtifactPath,
+        [string]$RunInstanceId,
         [string]$LockName,
-        [bool]$RecoveredAbandonedMutex = $false
+        [bool]$RecoveredAbandonedMutex = $false,
+        $OwnedClientPid,
+        [string]$OwnedClientPath,
+        [DateTime]$OwnedClientRecordedUtc
     )
+
+    $ownedClientPidValue = $null
+    if ($null -ne $OwnedClientPid -and -not [string]::IsNullOrWhiteSpace([string]$OwnedClientPid)) {
+        $ownedClientPidValue = [int]$OwnedClientPid
+    }
 
     $payload = [ordered]@{
         requestId = $RequestId
@@ -118,8 +129,12 @@ function Write-RuntimeActiveRun {
         startedUtc = $StartedUtc.ToString('o')
         lastUpdatedUtc = (Get-UtcNow).ToString('o')
         resultArtifactPath = $ResultArtifactPath
+        runInstanceId = if ([string]::IsNullOrWhiteSpace($RunInstanceId)) { $null } else { $RunInstanceId }
         lockName = $LockName
         recoveredAbandonedMutex = $RecoveredAbandonedMutex
+        ownedClientPid = $ownedClientPidValue
+        ownedClientPath = if ([string]::IsNullOrWhiteSpace($OwnedClientPath)) { $null } else { $OwnedClientPath }
+        ownedClientRecordedUtc = if ($OwnedClientRecordedUtc -and $OwnedClientRecordedUtc -ne [DateTime]::MinValue) { $OwnedClientRecordedUtc.ToString('o') } else { $null }
     }
 
     Write-JsonFile -Path (Get-RuntimeActiveRunPath) -Payload $payload -Depth 8
@@ -136,29 +151,245 @@ function Set-RuntimeActiveRunState {
         [Parameter(Mandatory = $true)][DateTime]$StartedUtc,
         [Parameter(Mandatory = $true)][string]$ResultArtifactPath,
         [Parameter(Mandatory = $true)][string]$State,
+        [string]$RunInstanceId,
         [string]$LockName,
         [bool]$RecoveredAbandonedMutex = $false
     )
 
-    if ([string]::IsNullOrWhiteSpace($LockName) -or -not $RecoveredAbandonedMutex) {
-        $existingPath = Get-RuntimeActiveRunPath
-        if (Test-Path -LiteralPath $existingPath) {
-            try {
-                $existing = Get-Content -LiteralPath $existingPath -Raw | ConvertFrom-Json
-                if ([string]::IsNullOrWhiteSpace($LockName)) {
-                    $LockName = [string]$existing.lockName
+    $existingOwnedClientPid = $null
+    $existingOwnedClientPath = $null
+    $existingOwnedClientRecordedUtc = [DateTime]::MinValue
+
+    $existingPath = Get-RuntimeActiveRunPath
+    $existing = $null
+    if (Test-Path -LiteralPath $existingPath) {
+        $existing = Read-RuntimeActiveRunRaw
+    }
+
+    if ($existing) {
+        $existingRequestId = [string]$existing.requestId
+        $existingRunInstanceId = [string]$existing.runInstanceId
+        $sameRequest = [string]::Equals($existingRequestId, $RequestId, [System.StringComparison]::Ordinal)
+        $sameRun = $sameRequest -and -not [string]::IsNullOrWhiteSpace($RunInstanceId) -and -not [string]::IsNullOrWhiteSpace($existingRunInstanceId) -and [string]::Equals($existingRunInstanceId, $RunInstanceId, [System.StringComparison]::Ordinal)
+
+        if ($sameRun) {
+            if ([string]::IsNullOrWhiteSpace($LockName) -and -not [string]::IsNullOrWhiteSpace([string]$existing.lockName)) {
+                $LockName = [string]$existing.lockName
+            }
+            if (-not $RecoveredAbandonedMutex) {
+                $RecoveredAbandonedMutex = [bool]$existing.recoveredAbandonedMutex
+            }
+
+            $hasOwnedClientPidEvidence = $null -ne $existing.ownedClientPid -and -not [string]::IsNullOrWhiteSpace([string]$existing.ownedClientPid)
+            $hasOwnedClientPathEvidence = -not [string]::IsNullOrWhiteSpace([string]$existing.ownedClientPath)
+            $hasOwnedClientRecordedUtcEvidence = -not [string]::IsNullOrWhiteSpace([string]$existing.ownedClientRecordedUtc)
+            $hasOwnedEvidence = $hasOwnedClientPidEvidence -or $hasOwnedClientPathEvidence -or $hasOwnedClientRecordedUtcEvidence
+
+            if ($hasOwnedClientPidEvidence) {
+                try {
+                    $existingOwnedClientPid = [int]$existing.ownedClientPid
                 }
-                if (-not $RecoveredAbandonedMutex) {
-                    $RecoveredAbandonedMutex = [bool]$existing.recoveredAbandonedMutex
+                catch {
+                    throw 'RUNTIME: same-run ownership evidence overwrite blocked.'
                 }
             }
-            catch {
-                # Best-effort metadata enrichment only.
+            if ($hasOwnedClientPathEvidence) {
+                $existingOwnedClientPath = [string]$existing.ownedClientPath
+            }
+            if ($hasOwnedClientRecordedUtcEvidence) {
+                try {
+                    $existingOwnedClientRecordedUtc = [DateTime]::Parse([string]$existing.ownedClientRecordedUtc, [System.Globalization.CultureInfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::RoundtripKind)
+                }
+                catch {
+                    throw 'RUNTIME: same-run ownership evidence overwrite blocked.'
+                }
+            }
+
+            if ($hasOwnedEvidence) {
+                $preservedEvidence = ($null -ne $existingOwnedClientPid) -or -not [string]::IsNullOrWhiteSpace($existingOwnedClientPath) -or ($existingOwnedClientRecordedUtc -ne [DateTime]::MinValue)
+                if (-not $preservedEvidence) {
+                    throw 'RUNTIME: same-run ownership evidence overwrite blocked.'
+                }
             }
         }
     }
 
-    Write-RuntimeActiveRun -RequestId $RequestId -OwningPid $OwningPid -State $State -StartedUtc $StartedUtc -ResultArtifactPath $ResultArtifactPath -LockName $LockName -RecoveredAbandonedMutex:$RecoveredAbandonedMutex
+    Write-RuntimeActiveRun -RequestId $RequestId -OwningPid $OwningPid -State $State -StartedUtc $StartedUtc -ResultArtifactPath $ResultArtifactPath -RunInstanceId $RunInstanceId -LockName $LockName -RecoveredAbandonedMutex:$RecoveredAbandonedMutex -OwnedClientPid $existingOwnedClientPid -OwnedClientPath $existingOwnedClientPath -OwnedClientRecordedUtc $existingOwnedClientRecordedUtc
+}
+
+function Read-RuntimeActiveRunRaw {
+    $runtimePath = Get-RuntimeActiveRunPath
+    if (-not (Test-Path -LiteralPath $runtimePath)) {
+        return $null
+    }
+
+    try {
+        return Get-Content -LiteralPath $runtimePath -Raw | ConvertFrom-Json
+    }
+    catch {
+        return $null
+    }
+}
+
+function Get-RuntimeActiveRunResolutionState {
+    $runtimePath = Get-RuntimeActiveRunPath
+    if (-not (Test-Path -LiteralPath $runtimePath)) {
+        return [ordered]@{ state = 'absent'; marker = $null }
+    }
+
+    $marker = Read-RuntimeActiveRunRaw
+    if (-not $marker) {
+        return [ordered]@{ state = 'malformed'; marker = $null }
+    }
+
+    $ownerPid = 0
+    try {
+        $ownerPid = [int]$marker.owningPid
+    }
+    catch {
+        $ownerPid = 0
+    }
+
+    if ($ownerPid -gt 0 -and (Test-ProcessIdAlive -ProcessId $ownerPid)) {
+        return [ordered]@{ state = 'active'; marker = $marker }
+    }
+
+    return [ordered]@{ state = 'stale'; marker = $marker }
+}
+
+function Set-RuntimeOwnedClientIdentity {
+    param(
+        [Parameter(Mandatory = $true)][string]$RequestId,
+        [Parameter(Mandatory = $true)][int]$OwningPid,
+        [Parameter(Mandatory = $true)][string]$ResultArtifactPath,
+        [Parameter(Mandatory = $true)][DateTime]$StartedUtc,
+        [Parameter(Mandatory = $true)][AllowEmptyString()][string]$RunInstanceId,
+        [Parameter(Mandatory = $true)][int]$OwnedClientPid,
+        [Parameter(Mandatory = $true)][string]$OwnedClientPath
+    )
+
+    if ([string]::IsNullOrWhiteSpace($RunInstanceId)) {
+        return [ordered]@{ persisted = $false; reason = 'runtime-marker-run-instance-missing' }
+    }
+
+    $active = Read-RuntimeActiveRunRaw
+    if (-not $active) {
+        return [ordered]@{ persisted = $false; reason = 'runtime-marker-missing-or-malformed' }
+    }
+
+    if ([string]$active.requestId -ne $RequestId) {
+        return [ordered]@{ persisted = $false; reason = 'runtime-marker-request-mismatch' }
+    }
+
+    if ([string]::IsNullOrWhiteSpace([string]$active.runInstanceId)) {
+        return [ordered]@{ persisted = $false; reason = 'runtime-marker-run-instance-missing' }
+    }
+
+    if ([string]$active.runInstanceId -ne $RunInstanceId) {
+        return [ordered]@{ persisted = $false; reason = 'runtime-marker-run-instance-mismatch' }
+    }
+
+    Write-RuntimeActiveRun -RequestId $RequestId -OwningPid $OwningPid -State ([string]$active.state) -StartedUtc $StartedUtc -ResultArtifactPath $ResultArtifactPath -RunInstanceId $RunInstanceId -LockName ([string]$active.lockName) -RecoveredAbandonedMutex:([bool]$active.recoveredAbandonedMutex) -OwnedClientPid $OwnedClientPid -OwnedClientPath $OwnedClientPath -OwnedClientRecordedUtc (Get-UtcNow)
+    return [ordered]@{ persisted = $true; reason = 'ok' }
+}
+
+function Invoke-OwnedClientCleanupFromRuntimeMarker {
+    param(
+        [Parameter(Mandatory = $true)][string]$RequestId,
+        [string]$RunInstanceId,
+        [Parameter(Mandatory = $true)][string]$CanonicalClientPath,
+        [Parameter(Mandatory = $true)][int]$TimeoutSeconds,
+        $RuntimeMarker
+    )
+
+    $marker = if ($RuntimeMarker) { $RuntimeMarker } else { Read-RuntimeActiveRunRaw }
+    if (-not $marker) {
+        return [ordered]@{ cleaned = $false; stopped = $false; reason = 'runtime-marker-missing-or-malformed'; ownedClientPid = $null; ownedClientPath = $null }
+    }
+
+    if ([string]$marker.requestId -ne $RequestId) {
+        return [ordered]@{ cleaned = $false; stopped = $false; reason = 'runtime-marker-request-mismatch'; ownedClientPid = $null; ownedClientPath = $null }
+    }
+
+    if ([string]$marker.runInstanceId -ne $RunInstanceId) {
+        return [ordered]@{ cleaned = $false; stopped = $false; reason = 'runtime-marker-run-instance-mismatch'; ownedClientPid = $null; ownedClientPath = $null }
+    }
+
+    $ownedClientPid = 0
+    try {
+        $ownedClientPid = [int]$marker.ownedClientPid
+    }
+    catch {
+        $ownedClientPid = 0
+    }
+
+    $ownedClientPath = [string]$marker.ownedClientPath
+    if ($ownedClientPid -le 0 -or [string]::IsNullOrWhiteSpace($ownedClientPath)) {
+        return [ordered]@{ cleaned = $false; stopped = $false; reason = 'runtime-marker-owned-client-missing'; ownedClientPid = $ownedClientPid; ownedClientPath = $ownedClientPath }
+    }
+
+    $canonicalFullPath = $null
+    $ownedFullPath = $null
+    try {
+        $canonicalFullPath = [System.IO.Path]::GetFullPath($CanonicalClientPath)
+        $ownedFullPath = [System.IO.Path]::GetFullPath($ownedClientPath)
+    }
+    catch {
+        return [ordered]@{ cleaned = $false; stopped = $false; reason = 'runtime-marker-owned-client-path-invalid'; ownedClientPid = $ownedClientPid; ownedClientPath = $ownedClientPath }
+    }
+
+    if (-not [string]::Equals($canonicalFullPath, $ownedFullPath, [System.StringComparison]::OrdinalIgnoreCase)) {
+        return [ordered]@{ cleaned = $false; stopped = $false; reason = 'runtime-marker-owned-client-path-not-canonical'; ownedClientPid = $ownedClientPid; ownedClientPath = $ownedClientPath }
+    }
+
+    if (-not (Test-ProcessIdAlive -ProcessId $ownedClientPid)) {
+        return [ordered]@{ cleaned = $true; stopped = $false; reason = 'owned-client-already-stopped'; ownedClientPid = $ownedClientPid; ownedClientPath = $ownedClientPath }
+    }
+
+    if (-not (Test-ProcessIdMatchesPath -ProcessId $ownedClientPid -ExpectedPath $ownedClientPath)) {
+        return [ordered]@{ cleaned = $false; stopped = $false; reason = 'owned-client-path-mismatch'; ownedClientPid = $ownedClientPid; ownedClientPath = $ownedClientPath }
+    }
+
+    $stopped = Stop-RequestedProcessIds -ProcessIds @($ownedClientPid) -TimeoutSeconds $TimeoutSeconds
+    if (-not $stopped) {
+        return [ordered]@{ cleaned = $false; stopped = $false; reason = 'owned-client-stop-verification-failed'; ownedClientPid = $ownedClientPid; ownedClientPath = $ownedClientPath }
+    }
+
+    return [ordered]@{ cleaned = $true; stopped = $true; reason = 'owned-client-stopped'; ownedClientPid = $ownedClientPid; ownedClientPath = $ownedClientPath }
+}
+
+function Invoke-WowTestRecoverOwnedClient {
+    param([Parameter(Mandatory = $true)][string]$RequestId)
+
+    $marker = Read-RuntimeActiveRunRaw
+    if (-not $marker) {
+        return [ordered]@{ requestId = $RequestId; status = 'uncertain'; detail = 'runtime-marker-missing-or-malformed'; stopped = $false; markersCleared = $false }
+    }
+
+    if ([string]$marker.requestId -ne $RequestId) {
+        return [ordered]@{ requestId = $RequestId; status = 'uncertain'; detail = 'runtime-marker-request-mismatch'; stopped = $false; markersCleared = $false; markerRequestId = [string]$marker.requestId }
+    }
+
+    $ownerPid = 0
+    try {
+        $ownerPid = [int]$marker.owningPid
+    }
+    catch {
+        $ownerPid = 0
+    }
+
+    if ($ownerPid -gt 0 -and (Test-ProcessIdAlive -ProcessId $ownerPid)) {
+        return [ordered]@{ requestId = $RequestId; status = 'uncertain'; detail = 'runtime-owner-still-alive'; stopped = $false; markersCleared = $false; owningPid = $ownerPid }
+    }
+
+    $cleanup = Invoke-OwnedClientCleanupFromRuntimeMarker -RequestId $RequestId -RunInstanceId ([string]$marker.runInstanceId) -CanonicalClientPath (Get-CanonicalClientPath) -TimeoutSeconds 45 -RuntimeMarker $marker
+    if (-not $cleanup.cleaned) {
+        return [ordered]@{ requestId = $RequestId; status = 'uncertain'; detail = [string]$cleanup.reason; stopped = $false; markersCleared = $false; ownedClientPid = $cleanup.ownedClientPid; ownedClientPath = $cleanup.ownedClientPath }
+    }
+
+    Remove-RuntimeActiveRunIfExists
+    Remove-FileIfExists -Path (Get-ActiveStatusPath -RequestId $RequestId)
+    return [ordered]@{ requestId = $RequestId; status = 'success'; detail = [string]$cleanup.reason; stopped = [bool]$cleanup.stopped; markersCleared = $true; ownedClientPid = $cleanup.ownedClientPid; ownedClientPath = $cleanup.ownedClientPath }
 }
 
 function Acquire-RuntimeLock {
@@ -824,6 +1055,143 @@ function Test-CharacterOnline {
     }
 }
 
+function ConvertFrom-PetBattleStateResponse {
+    param(
+        [Parameter(Mandatory = $true)][int]$StatusCode,
+        [Parameter(Mandatory = $true)][AllowNull()]$Body,
+        [bool]$BodyParseFailed = $false
+    )
+
+    if ($null -eq $Body) {
+        $nullBodyDetail = if ($BodyParseFailed) { 'pet-battle-get-state-unparseable-response-body' } else { 'pet-battle-get-state-empty-response-body' }
+        return [ordered]@{ kind = 'error'; state = 'error'; status = $null; round = $null; detail = $nullBodyDetail; httpStatusCode = $StatusCode; response = $null }
+    }
+
+    if ($StatusCode -eq 200 -and $Body -and $Body.status -eq 'success' -and $Body.result -and $Body.result.battle) {
+        $battleState = [string]$Body.result.battle.state
+        if ($battleState -eq 'not-in-battle') {
+            return [ordered]@{ kind = 'success'; state = 'not-in-battle'; status = $null; round = $null; detail = 'pet-battle-get-state-success'; httpStatusCode = $StatusCode; response = $Body }
+        }
+
+        if ($battleState -eq 'active') {
+            return [ordered]@{
+                kind = 'success'
+                state = 'active'
+                status = [string]$Body.result.battle.status
+                round = if ($null -ne $Body.result.battle.round) { [int]$Body.result.battle.round } else { $null }
+                detail = 'pet-battle-get-state-success'
+                httpStatusCode = $StatusCode
+                response = $Body
+            }
+        }
+
+        return [ordered]@{ kind = 'error'; state = 'error'; status = $null; round = $null; detail = 'pet-battle-get-state-invalid-success-payload'; httpStatusCode = $StatusCode; response = $Body }
+    }
+
+    if ($StatusCode -eq 404 -and $Body -and $Body.error.code -eq 'character-session-unavailable') {
+        return [ordered]@{ kind = 'offline'; state = 'offline'; status = $null; round = $null; detail = 'character-session-unavailable'; httpStatusCode = $StatusCode; response = $Body }
+    }
+
+    if ($StatusCode -eq 409 -and $Body -and $Body.error.code -eq 'pet-battle-state-inconsistent') {
+        return [ordered]@{ kind = 'inconsistent'; state = 'inconsistent'; status = $null; round = $null; detail = 'pet-battle-state-inconsistent'; httpStatusCode = $StatusCode; response = $Body }
+    }
+
+    return [ordered]@{ kind = 'error'; state = 'error'; status = $null; round = $null; detail = 'pet-battle-get-state-error'; httpStatusCode = $StatusCode; response = $Body }
+}
+
+function Get-PetBattleState {
+    param(
+        [Parameter(Mandatory = $true)][string]$Endpoint,
+        [Parameter(Mandatory = $true)][string]$Token,
+        [Parameter(Mandatory = $true)][int]$RequestSeconds,
+        [Parameter(Mandatory = $true)][int64]$CharacterGuid,
+        [Parameter(Mandatory = $true)][string]$RequestId
+    )
+
+    $body = @{
+        schemaVersion = 1
+        requestId = $RequestId
+        operation = 'pet-battle.get-state'
+        target = @{ characterGuid = $CharacterGuid }
+    }
+
+    $json = $body | ConvertTo-Json -Compress -Depth 8
+    try {
+        $resp = Invoke-WebRequest -Uri $Endpoint -Method Post -Headers @{ Authorization = "Bearer $Token" } -ContentType 'application/json' -Body $json -TimeoutSec $RequestSeconds -UseBasicParsing
+        $rawBody = [string]$resp.Content
+        if ([string]::IsNullOrWhiteSpace($rawBody)) {
+            return ConvertFrom-PetBattleStateResponse -StatusCode ([int]$resp.StatusCode) -Body $null
+        }
+
+        $parsed = $null
+        try {
+            $parsed = $rawBody | ConvertFrom-Json
+        }
+        catch {
+            return ConvertFrom-PetBattleStateResponse -StatusCode ([int]$resp.StatusCode) -Body $null -BodyParseFailed:$true
+        }
+
+        return ConvertFrom-PetBattleStateResponse -StatusCode ([int]$resp.StatusCode) -Body $parsed
+    }
+    catch {
+        $response = $null
+        if ($_.Exception -and ($_.Exception.PSObject.Properties.Name -contains 'Response')) {
+            $response = $_.Exception.Response
+        }
+
+        if ($response) {
+            $httpStatusCode = [int]$response.StatusCode
+            $rawBody = $null
+            $streamReadFailed = $false
+
+            $respStream = $null
+            try {
+                $respStream = $response.GetResponseStream()
+            }
+            catch {
+                $streamReadFailed = $true
+            }
+
+            if ($respStream) {
+                if ($respStream.CanSeek) {
+                    try {
+                        $null = $respStream.Seek(0, [System.IO.SeekOrigin]::Begin)
+                    }
+                    catch {
+                    }
+                }
+
+                $reader = New-Object System.IO.StreamReader($respStream)
+                try {
+                    $rawBody = $reader.ReadToEnd()
+                }
+                catch {
+                    $streamReadFailed = $true
+                }
+                finally {
+                    $reader.Dispose()
+                }
+            }
+
+            if ($streamReadFailed -or [string]::IsNullOrWhiteSpace($rawBody)) {
+                return ConvertFrom-PetBattleStateResponse -StatusCode $httpStatusCode -Body $null
+            }
+
+            $parsed = $null
+            try {
+                $parsed = $rawBody | ConvertFrom-Json
+            }
+            catch {
+                return ConvertFrom-PetBattleStateResponse -StatusCode $httpStatusCode -Body $null -BodyParseFailed:$true
+            }
+
+            return ConvertFrom-PetBattleStateResponse -StatusCode $httpStatusCode -Body $parsed
+        }
+
+        return [ordered]@{ kind = 'error'; state = 'error'; status = $null; round = $null; detail = 'pet-battle-get-state-transport-error'; httpStatusCode = $null; response = $null }
+    }
+}
+
 function Wait-ForReadiness {
     param(
         [Parameter(Mandatory = $true)][scriptblock]$Probe,
@@ -855,13 +1223,14 @@ function Wait-ForCharacterOnline {
         [Parameter(Mandatory = $true)][string]$ActiveStatusPath,
         [Parameter(Mandatory = $true)][string]$ResultArtifactPath,
         [Parameter(Mandatory = $true)][DateTime]$ActiveRunStartedUtc,
+        [string]$RunInstanceId,
         [int]$OwnedClientPid,
         [string]$OwnedClientPath
     )
 
     $started = Get-UtcNow
     $deadline = $started.AddSeconds($SessionSeconds)
-    Set-RuntimeActiveRunState -RequestId $RequestId -OwningPid $ProcessId -StartedUtc $ActiveRunStartedUtc -ResultArtifactPath $ResultArtifactPath -State 'waiting-for-login'
+    Set-RuntimeActiveRunState -RequestId $RequestId -OwningPid $ProcessId -StartedUtc $ActiveRunStartedUtc -ResultArtifactPath $ResultArtifactPath -State 'waiting-for-login' -RunInstanceId $RunInstanceId
 
     # The durable marker proves an active process is waiting for manual login.
     Write-ActiveStatus -RequestId $RequestId -CharacterGuid $CharacterGuid -ProcessId $ProcessId -StartedUtc $started -DeadlineUtc $deadline -LastPollUtc $started -State 'waiting-for-character-session' -ActiveStatusPath $ActiveStatusPath -ResultArtifactPath $ResultArtifactPath
@@ -869,7 +1238,7 @@ function Wait-ForCharacterOnline {
     while ((Get-UtcNow) -lt $deadline) {
         $now = Get-UtcNow
         Write-ActiveStatus -RequestId $RequestId -CharacterGuid $CharacterGuid -ProcessId $ProcessId -StartedUtc $started -DeadlineUtc $deadline -LastPollUtc $now -State 'waiting-for-character-session' -ActiveStatusPath $ActiveStatusPath -ResultArtifactPath $ResultArtifactPath
-        Set-RuntimeActiveRunState -RequestId $RequestId -OwningPid $ProcessId -StartedUtc $ActiveRunStartedUtc -ResultArtifactPath $ResultArtifactPath -State 'waiting-for-login'
+        Set-RuntimeActiveRunState -RequestId $RequestId -OwningPid $ProcessId -StartedUtc $ActiveRunStartedUtc -ResultArtifactPath $ResultArtifactPath -State 'waiting-for-login' -RunInstanceId $RunInstanceId
 
         if ($OwnedClientPid -gt 0 -and -not [string]::IsNullOrWhiteSpace($OwnedClientPath)) {
             if (-not (Test-ProcessIdMatchesPath -ProcessId $OwnedClientPid -ExpectedPath $OwnedClientPath)) {
@@ -1005,6 +1374,20 @@ function Read-TokenConfig {
 
 function Clear-KeyboardLocalPassword {
     $script:KeyboardLocalPassword = $null
+}
+
+function Clear-LastForegroundVerificationDiagnostics {
+    $script:LastForegroundVerificationDiagnostics = $null
+}
+
+function Set-LastForegroundVerificationDiagnostics {
+    param([Parameter(Mandatory = $true)]$Diagnostics)
+
+    $script:LastForegroundVerificationDiagnostics = $Diagnostics
+}
+
+function Get-LastForegroundVerificationDiagnostics {
+    return $script:LastForegroundVerificationDiagnostics
 }
 
 function Read-KeyboardLocalConfig {
@@ -1390,9 +1773,206 @@ namespace WowTest
 
         [DllImport("user32.dll")]
         public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
+
+        [DllImport("kernel32.dll")]
+        public static extern uint GetCurrentThreadId();
+
+        [DllImport("user32.dll")]
+        public static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
+
+        [DllImport("user32.dll")]
+        public static extern bool BringWindowToTop(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        public static extern IntPtr SetActiveWindow(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        public static extern IntPtr SetFocus(IntPtr hWnd);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        public static extern int GetWindowTextW(IntPtr hWnd, System.Text.StringBuilder lpString, int nMaxCount);
+
+        [DllImport("user32.dll")]
+        public static extern int GetWindowTextLengthW(IntPtr hWnd);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        public static extern int GetClassNameW(IntPtr hWnd, System.Text.StringBuilder lpClassName, int nMaxCount);
     }
 }
 "@
+}
+
+function Convert-WindowHandleToStableString {
+    param([Parameter(Mandatory = $true)]$WindowHandle)
+
+    if ($null -eq $WindowHandle) {
+        return $null
+    }
+
+    try {
+        return [string]([Int64]$WindowHandle.ToInt64())
+    }
+    catch {
+        return $null
+    }
+}
+
+function Get-ForegroundWindowHandle {
+    Ensure-WowTestKeyboardTypes
+    return [WowTest.KeyboardNativeMethods]::GetForegroundWindow()
+}
+
+function Get-WindowProcessIdFromHandle {
+    param([Parameter(Mandatory = $true)]$WindowHandle)
+
+    if ($WindowHandle -eq [IntPtr]::Zero) {
+        return 0
+    }
+
+    Ensure-WowTestKeyboardTypes
+    $processId = 0
+    [void][WowTest.KeyboardNativeMethods]::GetWindowThreadProcessId($WindowHandle, [ref]$processId)
+    return [int]$processId
+}
+
+function Get-WindowThreadIdFromHandle {
+    param([Parameter(Mandatory = $true)]$WindowHandle)
+
+    if ($WindowHandle -eq [IntPtr]::Zero) {
+        return 0
+    }
+
+    Ensure-WowTestKeyboardTypes
+    $processId = 0
+    $threadId = [WowTest.KeyboardNativeMethods]::GetWindowThreadProcessId($WindowHandle, [ref]$processId)
+    return [int]$threadId
+}
+
+function Get-CurrentInputThreadId {
+    Ensure-WowTestKeyboardTypes
+    return [int][WowTest.KeyboardNativeMethods]::GetCurrentThreadId()
+}
+
+function Get-WindowTitleFromHandle {
+    param([Parameter(Mandatory = $true)]$WindowHandle)
+
+    if ($WindowHandle -eq [IntPtr]::Zero) {
+        return $null
+    }
+
+    Ensure-WowTestKeyboardTypes
+
+    $textLength = [WowTest.KeyboardNativeMethods]::GetWindowTextLengthW($WindowHandle)
+    if ($textLength -le 0) {
+        return $null
+    }
+
+    $maxLength = [Math]::Min(($textLength + 1), 256)
+    $builder = New-Object System.Text.StringBuilder($maxLength)
+    $copied = [WowTest.KeyboardNativeMethods]::GetWindowTextW($WindowHandle, $builder, $builder.Capacity)
+    if ($copied -le 0) {
+        return $null
+    }
+
+    return [string]$builder.ToString()
+}
+
+function Get-WindowClassFromHandle {
+    param([Parameter(Mandatory = $true)]$WindowHandle)
+
+    if ($WindowHandle -eq [IntPtr]::Zero) {
+        return $null
+    }
+
+    Ensure-WowTestKeyboardTypes
+
+    $builder = New-Object System.Text.StringBuilder(256)
+    $copied = [WowTest.KeyboardNativeMethods]::GetClassNameW($WindowHandle, $builder, $builder.Capacity)
+    if ($copied -le 0) {
+        return $null
+    }
+
+    return [string]$builder.ToString()
+}
+
+function Invoke-ShowWindowAsync {
+    param([Parameter(Mandatory = $true)]$WindowHandle)
+
+    Ensure-WowTestKeyboardTypes
+    return [bool][WowTest.KeyboardNativeMethods]::ShowWindowAsync($WindowHandle, 9)
+}
+
+function Invoke-AppActivateByProcessId {
+    param([Parameter(Mandatory = $true)][int]$ProcessId)
+
+    $shell = New-Object -ComObject WScript.Shell
+    try {
+        return [bool]$shell.AppActivate($ProcessId)
+    }
+    catch {
+        return $false
+    }
+}
+
+function Invoke-SetForegroundWindow {
+    param([Parameter(Mandatory = $true)]$WindowHandle)
+
+    Ensure-WowTestKeyboardTypes
+    return [bool][WowTest.KeyboardNativeMethods]::SetForegroundWindow($WindowHandle)
+}
+
+function Invoke-AttachThreadInput {
+    param(
+        [Parameter(Mandatory = $true)][int]$AttachThreadId,
+        [Parameter(Mandatory = $true)][int]$AttachToThreadId,
+        [Parameter(Mandatory = $true)][bool]$Attach
+    )
+
+    Ensure-WowTestKeyboardTypes
+    return [bool][WowTest.KeyboardNativeMethods]::AttachThreadInput([uint32]$AttachThreadId, [uint32]$AttachToThreadId, $Attach)
+}
+
+function Invoke-BringWindowToTop {
+    param([Parameter(Mandatory = $true)]$WindowHandle)
+
+    Ensure-WowTestKeyboardTypes
+    return [bool][WowTest.KeyboardNativeMethods]::BringWindowToTop($WindowHandle)
+}
+
+function Invoke-SetActiveWindow {
+    param([Parameter(Mandatory = $true)]$WindowHandle)
+
+    Ensure-WowTestKeyboardTypes
+    return [WowTest.KeyboardNativeMethods]::SetActiveWindow($WindowHandle)
+}
+
+function Invoke-SetFocus {
+    param([Parameter(Mandatory = $true)]$WindowHandle)
+
+    Ensure-WowTestKeyboardTypes
+    return [WowTest.KeyboardNativeMethods]::SetFocus($WindowHandle)
+}
+
+function Get-WindowTitleSafe {
+    param([Parameter(Mandatory = $true)]$WindowHandle)
+
+    try {
+        return (Get-WindowTitleFromHandle -WindowHandle $WindowHandle)
+    }
+    catch {
+        return $null
+    }
+}
+
+function Get-WindowClassSafe {
+    param([Parameter(Mandatory = $true)]$WindowHandle)
+
+    try {
+        return (Get-WindowClassFromHandle -WindowHandle $WindowHandle)
+    }
+    catch {
+        return $null
+    }
 }
 
 function Get-ProcessMainWindowHandle {
@@ -1418,16 +1998,8 @@ function Get-ProcessMainWindowHandle {
 }
 
 function Get-ForegroundWindowProcessId {
-    Ensure-WowTestKeyboardTypes
-
-    $windowHandle = [WowTest.KeyboardNativeMethods]::GetForegroundWindow()
-    if ($windowHandle -eq [IntPtr]::Zero) {
-        return 0
-    }
-
-    $processId = 0
-    [void][WowTest.KeyboardNativeMethods]::GetWindowThreadProcessId($windowHandle, [ref]$processId)
-    return [int]$processId
+    $windowHandle = Get-ForegroundWindowHandle
+    return (Get-WindowProcessIdFromHandle -WindowHandle $windowHandle)
 }
 
 function Set-ClientWindowForeground {
@@ -1436,23 +2008,202 @@ function Set-ClientWindowForeground {
         [Parameter(Mandatory = $true)]$WindowHandle
     )
 
-    Ensure-WowTestKeyboardTypes
+    $focusStartUtc = Get-UtcNow
+    $focusWatch = [System.Diagnostics.Stopwatch]::StartNew()
+    Clear-LastForegroundVerificationDiagnostics
 
-    [void][WowTest.KeyboardNativeMethods]::ShowWindowAsync($WindowHandle, 9)
-    $shell = New-Object -ComObject WScript.Shell
-    try {
-        [void]$shell.AppActivate($ProcessId)
-    }
-    catch {
-        # Best effort only.
-    }
+    $initialForegroundWindowHandle = Get-ForegroundWindowHandle
+    $initialForegroundProcessId = Get-WindowProcessIdFromHandle -WindowHandle $initialForegroundWindowHandle
 
-    [void][WowTest.KeyboardNativeMethods]::SetForegroundWindow($WindowHandle)
-    Start-Sleep -Milliseconds 200
+    $showWindowAsyncResult = $false
+    $appActivateResult = $false
+    $setForegroundWindowResult = $false
+    $currentThreadId = 0
+    $initialForegroundThreadId = 0
+    $ownedWindowThreadId = 0
+    $attachCurrentToForegroundResult = $null
+    $attachCurrentToOwnedResult = $null
+    $detachCurrentToOwnedResult = $null
+    $detachCurrentToForegroundResult = $null
+    $bringWindowToTopResult = $null
+    $setActiveWindowResultHandle = $null
+    $setFocusResultHandle = $null
+    $fallbackSetForegroundWindowResult = $null
+    $fallbackAttempted = $false
+    $fallbackSucceeded = $false
 
-    if ((Get-ForegroundWindowProcessId) -ne $ProcessId) {
+    $ownedWindowProcessId = Get-WindowProcessIdFromHandle -WindowHandle $WindowHandle
+    if ($WindowHandle -eq [IntPtr]::Zero -or [int]$ownedWindowProcessId -ne [int]$ProcessId) {
+        $finalForegroundWindowHandle = Get-ForegroundWindowHandle
+        $finalForegroundProcessId = Get-WindowProcessIdFromHandle -WindowHandle $finalForegroundWindowHandle
+        $focusWatch.Stop()
+
+        $focusDiagnostics = [ordered]@{
+            timestampUtc = $focusStartUtc.ToString('o')
+            elapsedMilliseconds = [int64]$focusWatch.ElapsedMilliseconds
+            ownedClientPid = [int]$ProcessId
+            ownedWindowHandle = Convert-WindowHandleToStableString -WindowHandle $WindowHandle
+            ownedWindowProcessId = [int]$ownedWindowProcessId
+            foregroundWindowHandle = Convert-WindowHandleToStableString -WindowHandle $finalForegroundWindowHandle
+            foregroundProcessId = [int]$finalForegroundProcessId
+            showWindowAsyncResult = [bool]$showWindowAsyncResult
+            appActivateResult = [bool]$appActivateResult
+            setForegroundWindowResult = [bool]$setForegroundWindowResult
+            ownedPidEqualsOwnedWindowPid = ([int]$ProcessId -eq [int]$ownedWindowProcessId)
+            ownedPidEqualsForegroundPid = ([int]$ProcessId -eq [int]$finalForegroundProcessId)
+            ownedWindowTitle = Get-WindowTitleSafe -WindowHandle $WindowHandle
+            ownedWindowClass = Get-WindowClassSafe -WindowHandle $WindowHandle
+            foregroundWindowTitle = Get-WindowTitleSafe -WindowHandle $finalForegroundWindowHandle
+            foregroundWindowClass = Get-WindowClassSafe -WindowHandle $finalForegroundWindowHandle
+            initialForegroundWindowHandle = Convert-WindowHandleToStableString -WindowHandle $initialForegroundWindowHandle
+            initialForegroundProcessId = [int]$initialForegroundProcessId
+            currentThreadId = [int]$currentThreadId
+            initialForegroundThreadId = [int]$initialForegroundThreadId
+            ownedWindowThreadId = [int]$ownedWindowThreadId
+            attachCurrentToForegroundResult = $attachCurrentToForegroundResult
+            attachCurrentToOwnedResult = $attachCurrentToOwnedResult
+            bringWindowToTopResult = $bringWindowToTopResult
+            setActiveWindowResult = if ($null -eq $setActiveWindowResultHandle) { $null } else { Convert-WindowHandleToStableString -WindowHandle $setActiveWindowResultHandle }
+            setFocusResult = if ($null -eq $setFocusResultHandle) { $null } else { Convert-WindowHandleToStableString -WindowHandle $setFocusResultHandle }
+            fallbackSetForegroundWindowResult = $fallbackSetForegroundWindowResult
+            detachCurrentToOwnedResult = $detachCurrentToOwnedResult
+            detachCurrentToForegroundResult = $detachCurrentToForegroundResult
+            finalForegroundWindowHandle = Convert-WindowHandleToStableString -WindowHandle $finalForegroundWindowHandle
+            finalForegroundProcessId = [int]$finalForegroundProcessId
+            fallbackAttempted = [bool]$fallbackAttempted
+            fallbackSucceeded = [bool]$fallbackSucceeded
+        }
+
+        Set-LastForegroundVerificationDiagnostics -Diagnostics $focusDiagnostics
         throw 'RUNTIME: foreground verification failed for owned client window.'
     }
+
+    $showWindowAsyncResult = Invoke-ShowWindowAsync -WindowHandle $WindowHandle
+    $appActivateResult = Invoke-AppActivateByProcessId -ProcessId $ProcessId
+    $setForegroundWindowResult = Invoke-SetForegroundWindow -WindowHandle $WindowHandle
+    Start-Sleep -Milliseconds 200
+
+    $finalForegroundWindowHandle = Get-ForegroundWindowHandle
+    $finalForegroundProcessId = Get-WindowProcessIdFromHandle -WindowHandle $finalForegroundWindowHandle
+
+    if ([int]$finalForegroundProcessId -ne [int]$ProcessId) {
+        $fallbackAttempted = $true
+        $attachedCurrentToForeground = $false
+        $attachedCurrentToOwned = $false
+        try {
+            $currentThreadId = Get-CurrentInputThreadId
+            $initialForegroundThreadId = Get-WindowThreadIdFromHandle -WindowHandle $initialForegroundWindowHandle
+            $ownedWindowThreadId = Get-WindowThreadIdFromHandle -WindowHandle $WindowHandle
+
+            if ($currentThreadId -gt 0 -and $initialForegroundThreadId -gt 0 -and $ownedWindowThreadId -gt 0) {
+                if ($currentThreadId -ne $initialForegroundThreadId) {
+                    try {
+                        $attachCurrentToForegroundResult = Invoke-AttachThreadInput -AttachThreadId $currentThreadId -AttachToThreadId $initialForegroundThreadId -Attach $true
+                    }
+                    catch {
+                        $attachCurrentToForegroundResult = $false
+                    }
+                    if ($attachCurrentToForegroundResult) {
+                        $attachedCurrentToForeground = $true
+                    }
+                }
+
+                if ($currentThreadId -ne $ownedWindowThreadId -and $ownedWindowThreadId -ne $initialForegroundThreadId) {
+                    try {
+                        $attachCurrentToOwnedResult = Invoke-AttachThreadInput -AttachThreadId $currentThreadId -AttachToThreadId $ownedWindowThreadId -Attach $true
+                    }
+                    catch {
+                        $attachCurrentToOwnedResult = $false
+                    }
+                    if ($attachCurrentToOwnedResult) {
+                        $attachedCurrentToOwned = $true
+                    }
+                }
+
+                try {
+                    [void](Invoke-ShowWindowAsync -WindowHandle $WindowHandle)
+                    $bringWindowToTopResult = Invoke-BringWindowToTop -WindowHandle $WindowHandle
+                    $setActiveWindowResultHandle = Invoke-SetActiveWindow -WindowHandle $WindowHandle
+                    $setFocusResultHandle = Invoke-SetFocus -WindowHandle $WindowHandle
+                    $fallbackSetForegroundWindowResult = Invoke-SetForegroundWindow -WindowHandle $WindowHandle
+                }
+                catch {
+                    # Fail closed on fallback API errors; final foreground PID check remains authoritative.
+                }
+            }
+        }
+        catch {
+            # Fail closed on fallback pre-activation errors; final foreground PID check remains authoritative.
+        }
+        finally {
+            if ($attachedCurrentToOwned) {
+                try {
+                    $detachCurrentToOwnedResult = Invoke-AttachThreadInput -AttachThreadId $currentThreadId -AttachToThreadId $ownedWindowThreadId -Attach $false
+                }
+                catch {
+                    $detachCurrentToOwnedResult = $false
+                }
+            }
+            if ($attachedCurrentToForeground) {
+                try {
+                    $detachCurrentToForegroundResult = Invoke-AttachThreadInput -AttachThreadId $currentThreadId -AttachToThreadId $initialForegroundThreadId -Attach $false
+                }
+                catch {
+                    $detachCurrentToForegroundResult = $false
+                }
+            }
+        }
+
+        Start-Sleep -Milliseconds 200
+        $finalForegroundWindowHandle = Get-ForegroundWindowHandle
+        $finalForegroundProcessId = Get-WindowProcessIdFromHandle -WindowHandle $finalForegroundWindowHandle
+        $fallbackSucceeded = ([int]$finalForegroundProcessId -eq [int]$ProcessId)
+    }
+
+    $focusWatch.Stop()
+
+    $focusDiagnostics = [ordered]@{
+        timestampUtc = $focusStartUtc.ToString('o')
+        elapsedMilliseconds = [int64]$focusWatch.ElapsedMilliseconds
+        ownedClientPid = [int]$ProcessId
+        ownedWindowHandle = Convert-WindowHandleToStableString -WindowHandle $WindowHandle
+        ownedWindowProcessId = [int]$ownedWindowProcessId
+        foregroundWindowHandle = Convert-WindowHandleToStableString -WindowHandle $finalForegroundWindowHandle
+        foregroundProcessId = [int]$finalForegroundProcessId
+        showWindowAsyncResult = [bool]$showWindowAsyncResult
+        appActivateResult = [bool]$appActivateResult
+        setForegroundWindowResult = [bool]$setForegroundWindowResult
+        ownedPidEqualsOwnedWindowPid = ([int]$ProcessId -eq [int]$ownedWindowProcessId)
+        ownedPidEqualsForegroundPid = ([int]$ProcessId -eq [int]$finalForegroundProcessId)
+        ownedWindowTitle = Get-WindowTitleSafe -WindowHandle $WindowHandle
+        ownedWindowClass = Get-WindowClassSafe -WindowHandle $WindowHandle
+        foregroundWindowTitle = Get-WindowTitleSafe -WindowHandle $finalForegroundWindowHandle
+        foregroundWindowClass = Get-WindowClassSafe -WindowHandle $finalForegroundWindowHandle
+        initialForegroundWindowHandle = Convert-WindowHandleToStableString -WindowHandle $initialForegroundWindowHandle
+        initialForegroundProcessId = [int]$initialForegroundProcessId
+        currentThreadId = [int]$currentThreadId
+        initialForegroundThreadId = [int]$initialForegroundThreadId
+        ownedWindowThreadId = [int]$ownedWindowThreadId
+        attachCurrentToForegroundResult = $attachCurrentToForegroundResult
+        attachCurrentToOwnedResult = $attachCurrentToOwnedResult
+        bringWindowToTopResult = $bringWindowToTopResult
+        setActiveWindowResult = if ($null -eq $setActiveWindowResultHandle) { $null } else { Convert-WindowHandleToStableString -WindowHandle $setActiveWindowResultHandle }
+        setFocusResult = if ($null -eq $setFocusResultHandle) { $null } else { Convert-WindowHandleToStableString -WindowHandle $setFocusResultHandle }
+        fallbackSetForegroundWindowResult = $fallbackSetForegroundWindowResult
+        detachCurrentToOwnedResult = $detachCurrentToOwnedResult
+        detachCurrentToForegroundResult = $detachCurrentToForegroundResult
+        finalForegroundWindowHandle = Convert-WindowHandleToStableString -WindowHandle $finalForegroundWindowHandle
+        finalForegroundProcessId = [int]$finalForegroundProcessId
+        fallbackAttempted = [bool]$fallbackAttempted
+        fallbackSucceeded = [bool]$fallbackSucceeded
+    }
+
+    if ([int]$finalForegroundProcessId -ne [int]$ProcessId) {
+        Set-LastForegroundVerificationDiagnostics -Diagnostics $focusDiagnostics
+        throw 'RUNTIME: foreground verification failed for owned client window.'
+    }
+
+    Clear-LastForegroundVerificationDiagnostics
 }
 
 function ConvertTo-SendKeysLiteral {
@@ -1512,7 +2263,8 @@ function Invoke-KeyboardLocalLogin {
         [Parameter(Mandatory = $true)][string]$RequestId,
         [Parameter(Mandatory = $true)][string]$ActiveStatusPath,
         [Parameter(Mandatory = $true)][string]$ResultArtifactPath,
-        [Parameter(Mandatory = $true)][DateTime]$ActiveRunStartedUtc
+        [Parameter(Mandatory = $true)][DateTime]$ActiveRunStartedUtc,
+        [string]$RunInstanceId
     )
 
     if (-not $KeyboardConfig.automationEnabled) {
@@ -1551,7 +2303,7 @@ function Invoke-KeyboardLocalLogin {
     Send-KeysToOwnedClient $OwnedClientPid $windowHandle '{ENTER}' 'character entry submission'
     $characterEnterCount++
 
-    $onlineReady = Wait-ForCharacterOnline -Endpoint $TokenConfig.endpoint -Token $TokenConfig.token -RequestSeconds $Request.timeouts.requestSeconds -CharacterGuid $Request.target.characterGuid -SessionSeconds $KeyboardConfig.sessionTimeoutSeconds -RequestId $RequestId -ProcessId $ProcessId -ActiveStatusPath $ActiveStatusPath -ResultArtifactPath $ResultArtifactPath -ActiveRunStartedUtc $ActiveRunStartedUtc -OwnedClientPid $OwnedClientPid -OwnedClientPath $OwnedClientPath
+    $onlineReady = Wait-ForCharacterOnline -Endpoint $TokenConfig.endpoint -Token $TokenConfig.token -RequestSeconds $Request.timeouts.requestSeconds -CharacterGuid $Request.target.characterGuid -SessionSeconds $KeyboardConfig.sessionTimeoutSeconds -RequestId $RequestId -ProcessId $ProcessId -ActiveStatusPath $ActiveStatusPath -ResultArtifactPath $ResultArtifactPath -ActiveRunStartedUtc $ActiveRunStartedUtc -RunInstanceId $RunInstanceId -OwnedClientPid $OwnedClientPid -OwnedClientPath $OwnedClientPath
 
     return [ordered]@{
         onlineReady = [bool]$onlineReady
@@ -1707,6 +2459,210 @@ function Convert-ScenarioToLegacyRunnerConfig {
     }
 }
 
+function Invoke-PetBattleStateProofExecution {
+    param(
+        [Parameter(Mandatory = $true)]$Request,
+        [Parameter(Mandatory = $true)]$TokenConfig,
+        [Parameter(Mandatory = $true)][string]$ExpectedCharacterName
+    )
+
+    $operation = 'pet-battle.get-state'
+    $helperCallCount = 0
+    $petBattle = $null
+
+    try {
+        $helperCallCount++
+        $petBattle = Get-PetBattleState -Endpoint $TokenConfig.endpoint -Token $TokenConfig.token -RequestSeconds $Request.timeouts.requestSeconds -CharacterGuid $Request.target.characterGuid -RequestId ("pet-battle-state-{0}" -f [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())
+    }
+    catch {
+        $reason = $_.Exception.Message
+        $diag = [ordered]@{
+            category = 'pet-battle-proof'
+            state = 'failed'
+            detail = "helper-threw: $reason"
+            requestId = [string]$Request.requestId
+            operation = $operation
+            helperCallCount = [int]$helperCallCount
+            parsedKind = $null
+            parsedDetail = $reason
+            characterGuid = $null
+            characterName = $null
+            battleState = $null
+            battleHasStatusProperty = $false
+            battleHasRoundProperty = $false
+            authoritativeOnlineStateBeforeRequest = 'online'
+        }
+
+        return [ordered]@{
+            ExitCode = 1
+            proofDiagnostic = $diag
+            Result = [ordered]@{
+                runs = @(
+                    [ordered]@{
+                        phases = [ordered]@{
+                            preflight = [ordered]@{ status = 'success'; elapsedMs = 1; detail = 'authoritative-online-confirmed' }
+                            snapshot = [ordered]@{ status = 'skipped'; elapsedMs = 0; detail = 'not-required-for-pet-battle-proof' }
+                            execute = [ordered]@{ status = 'failed'; elapsedMs = 1; detail = $diag.detail }
+                            destinationVerification = [ordered]@{ status = 'skipped'; elapsedMs = 0; detail = 'not-applicable' }
+                            restoration = [ordered]@{ status = 'skipped'; elapsedMs = 0; detail = 'not-applicable' }
+                            restorationVerification = [ordered]@{ status = 'skipped'; elapsedMs = 0; detail = 'not-applicable' }
+                        }
+                        primaryOutcome = [ordered]@{ status = 'failed'; category = 'runtime-or-scenario-failure'; message = "PET-BATTLE: $($diag.detail)" }
+                        cleanupOutcome = [ordered]@{ status = 'not-run'; category = $null; message = $null }
+                    }
+                )
+            }
+        }
+    }
+
+    $response = if ($petBattle) { $petBattle.response } else { $null }
+    $characterGuid = $null
+    $characterName = $null
+    $battleState = $null
+    $battleHasStatusProperty = $false
+    $battleHasRoundProperty = $false
+
+    $hasResultProperty = $response -and ($response.PSObject.Properties.Name -contains 'result')
+    if ($hasResultProperty -and $response.result) {
+        $resultNode = $response.result
+        $hasCharacterProperty = $resultNode.PSObject.Properties.Name -contains 'character'
+        $hasBattleProperty = $resultNode.PSObject.Properties.Name -contains 'battle'
+
+        if ($hasCharacterProperty -and $resultNode.character) {
+            $characterGuid = $resultNode.character.guid
+            $characterName = [string]$resultNode.character.name
+        }
+
+        if ($hasBattleProperty -and $resultNode.battle) {
+            $battleState = [string]$resultNode.battle.state
+            $battlePropertyNames = @($resultNode.battle.PSObject.Properties | ForEach-Object { $_.Name })
+            $battleHasStatusProperty = $battlePropertyNames -contains 'status'
+            $battleHasRoundProperty = $battlePropertyNames -contains 'round'
+        }
+    }
+
+    $valid = $true
+    $failureReason = $null
+
+    if (-not $petBattle -or [string]$petBattle.kind -ne 'success') {
+        $valid = $false
+        $failureReason = 'kind-not-success'
+    }
+    elseif ([int64]$characterGuid -ne [int64]$Request.target.characterGuid) {
+        $valid = $false
+        $failureReason = 'character-guid-mismatch'
+    }
+    elseif (-not [string]::Equals($characterName, $ExpectedCharacterName, [System.StringComparison]::Ordinal)) {
+        $valid = $false
+        $failureReason = 'character-name-mismatch'
+    }
+    elseif ($battleState -ne 'not-in-battle') {
+        $valid = $false
+        $failureReason = 'battle-state-not-not-in-battle'
+    }
+    elseif ($battleHasStatusProperty) {
+        $valid = $false
+        $failureReason = 'battle-status-property-present'
+    }
+    elseif ($battleHasRoundProperty) {
+        $valid = $false
+        $failureReason = 'battle-round-property-present'
+    }
+
+    $diagState = if ($valid) { 'validated' } else { 'failed' }
+    $diagDetail = if ($valid) { 'ok' } else { $failureReason }
+    $diag = [ordered]@{
+        category = 'pet-battle-proof'
+        state = $diagState
+        detail = $diagDetail
+        requestId = [string]$Request.requestId
+        operation = $operation
+        helperCallCount = [int]$helperCallCount
+        parsedKind = if ($petBattle) { [string]$petBattle.kind } else { $null }
+        parsedDetail = if ($petBattle) { [string]$petBattle.detail } else { $null }
+        characterGuid = if ($null -ne $characterGuid) { [int64]$characterGuid } else { $null }
+        characterName = $characterName
+        battleState = $battleState
+        battleHasStatusProperty = [bool]$battleHasStatusProperty
+        battleHasRoundProperty = [bool]$battleHasRoundProperty
+        authoritativeOnlineStateBeforeRequest = 'online'
+    }
+
+    return [ordered]@{
+        ExitCode = if ($valid) { 0 } else { 1 }
+        proofDiagnostic = $diag
+        Result = [ordered]@{
+            runs = @(
+                [ordered]@{
+                    phases = [ordered]@{
+                        preflight = [ordered]@{ status = 'success'; elapsedMs = 1; detail = 'authoritative-online-confirmed' }
+                        snapshot = [ordered]@{ status = 'skipped'; elapsedMs = 0; detail = 'not-required-for-pet-battle-proof' }
+                        execute = [ordered]@{ status = if ($valid) { 'success' } else { 'failed' }; elapsedMs = 1; detail = $diagDetail }
+                        destinationVerification = [ordered]@{ status = 'skipped'; elapsedMs = 0; detail = 'not-applicable' }
+                        restoration = [ordered]@{ status = 'skipped'; elapsedMs = 0; detail = 'not-applicable' }
+                        restorationVerification = [ordered]@{ status = 'skipped'; elapsedMs = 0; detail = 'not-applicable' }
+                    }
+                    primaryOutcome = [ordered]@{ status = if ($valid) { 'success' } else { 'failed' }; category = if ($valid) { 'success' } else { 'runtime-or-scenario-failure' }; message = if ($valid) { $null } else { "PET-BATTLE: $diagDetail" } }
+                    cleanupOutcome = [ordered]@{ status = 'success'; category = 'success'; message = $null }
+                }
+            )
+        }
+    }
+}
+
+function Invoke-WowTestPetBattleStateProof {
+    param(
+        [string]$RequestId,
+        [int64]$CharacterGuid = 8,
+        [string]$ExpectedCharacterName = 'Test',
+        [int]$RequestSeconds = 5,
+        [int]$ReadinessSeconds = 45,
+        [int]$SessionSeconds = 90,
+        [string]$Server = 'ensure-ready',
+        [string]$Client = 'ensure-running',
+        [string]$Cleanup = 'started-by-run',
+        [string]$Login = 'keyboard-local',
+        $RuntimeAdapter
+    )
+
+    if ([string]::IsNullOrWhiteSpace($RequestId)) {
+        $RequestId = "issue6-live-pet-battle-{0}" -f [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+    }
+
+    $request = [ordered]@{
+        schemaVersion = 1
+        requestId = $RequestId
+        scenario = $script:ContractScenario
+        runtime = [ordered]@{
+            server = $Server
+            client = $Client
+            cleanup = $Cleanup
+            loginPolicy = $Login
+        }
+        target = [ordered]@{ characterGuid = [int64]$CharacterGuid }
+        movement = [ordered]@{
+            offset = [ordered]@{ x = 0.0; y = 0.0; z = 0.0; orientation = 0.0 }
+            positionTolerance = 0.05
+            orientationTolerance = 0.01
+        }
+        timeouts = [ordered]@{
+            requestSeconds = [int]$RequestSeconds
+            readinessSeconds = [int]$ReadinessSeconds
+            sessionSeconds = [int]$SessionSeconds
+        }
+    }
+
+    $scenarioPath = [System.IO.Path]::GetTempFileName()
+    try {
+        ($request | ConvertTo-Json -Depth 10) | Set-Content -LiteralPath $scenarioPath -Encoding UTF8
+
+        return Invoke-WowTestRun -JsonFile $scenarioPath -ServerOverride $Server -ClientOverride $Client -CleanupOverride $Cleanup -LoginOverride $Login -RuntimeAdapter $RuntimeAdapter -PetBattleProof -ExpectedCharacterName $ExpectedCharacterName
+    }
+    finally {
+        Remove-Item -LiteralPath $scenarioPath -Force -ErrorAction SilentlyContinue
+    }
+}
+
 function Invoke-MoveRoundTripScenario {
     param(
         [Parameter(Mandatory = $true)]$Request,
@@ -1714,9 +2670,12 @@ function Invoke-MoveRoundTripScenario {
         [Parameter(Mandatory = $true)]$TokenConfig,
         [string]$ResultArtifactPath,
         [Nullable[DateTime]]$ActiveRunStartedUtc,
+        [string]$RunInstanceId,
         [string]$RuntimeLockName,
         [bool]$RecoveredAbandonedMutex = $false,
-        $RuntimeAdapter
+        $RuntimeAdapter,
+        [switch]$PetBattleProof,
+        [string]$ExpectedCharacterName = 'Test'
     )
 
     if (-not $RuntimeAdapter) {
@@ -1726,6 +2685,8 @@ function Invoke-MoveRoundTripScenario {
     if ([string]::IsNullOrWhiteSpace($ResultArtifactPath)) {
         $ResultArtifactPath = New-ResultArtifactPath -RequestId $Request.requestId
     }
+
+    Clear-LastForegroundVerificationDiagnostics
 
     $phase = [ordered]@{
         runtimeDetection = (New-Phase -Name 'runtimeDetection')
@@ -1778,13 +2739,16 @@ function Invoke-MoveRoundTripScenario {
     else {
         [DateTime]$ActiveRunStartedUtc
     }
+    if ([string]::IsNullOrWhiteSpace($RunInstanceId)) {
+        $RunInstanceId = [Guid]::NewGuid().ToString('N')
+    }
 
     if ($RecoveredAbandonedMutex) {
         $diagnostics.Add([ordered]@{ category = 'runtime-lock'; state = 'recovered-abandoned'; detail = $RuntimeLockName }) | Out-Null
     }
 
     try {
-        Set-RuntimeActiveRunState -RequestId $Request.requestId -OwningPid $currentProcessId -StartedUtc $effectiveActiveRunStartedUtc -ResultArtifactPath $ResultArtifactPath -State 'runtime-detection' -LockName $RuntimeLockName -RecoveredAbandonedMutex:$RecoveredAbandonedMutex
+        Set-RuntimeActiveRunState -RequestId $Request.requestId -OwningPid $currentProcessId -StartedUtc $effectiveActiveRunStartedUtc -ResultArtifactPath $ResultArtifactPath -State 'runtime-detection' -RunInstanceId $RunInstanceId -LockName $RuntimeLockName -RecoveredAbandonedMutex:$RecoveredAbandonedMutex
         $activePhaseName = 'runtimeDetection'
         $phase.runtimeDetection.status = 'running'
         $detectWatch = [System.Diagnostics.Stopwatch]::StartNew()
@@ -1803,7 +2767,7 @@ function Invoke-MoveRoundTripScenario {
 
         $phase.runtimePreparation.status = 'running'
     $activePhaseName = 'runtimePreparation'
-        Set-RuntimeActiveRunState -RequestId $Request.requestId -OwningPid $currentProcessId -StartedUtc $effectiveActiveRunStartedUtc -ResultArtifactPath $ResultArtifactPath -State 'runtime-preparation' -LockName $RuntimeLockName -RecoveredAbandonedMutex:$RecoveredAbandonedMutex
+        Set-RuntimeActiveRunState -RequestId $Request.requestId -OwningPid $currentProcessId -StartedUtc $effectiveActiveRunStartedUtc -ResultArtifactPath $ResultArtifactPath -State 'runtime-preparation' -RunInstanceId $RunInstanceId -LockName $RuntimeLockName -RecoveredAbandonedMutex:$RecoveredAbandonedMutex
         $prepWatch = [System.Diagnostics.Stopwatch]::StartNew()
 
         $needStartBnet = $false
@@ -1887,6 +2851,15 @@ function Invoke-MoveRoundTripScenario {
                     $selectedClientOwnedByRun = $true
                     $startedOwned.Add('WoW 10.2.7 - Firestorm') | Out-Null
                     $startedOwnedPids.Add($selectedClientPid) | Out-Null
+
+                    if (-not (Test-ProcessIdMatchesPath -ProcessId $selectedClientPid -ExpectedPath $selectedClientPath)) {
+                        throw 'RUNTIME: launched owned client path mismatch.'
+                    }
+
+                    $ownershipPersisted = Set-RuntimeOwnedClientIdentity -RequestId $Request.requestId -OwningPid $currentProcessId -ResultArtifactPath $ResultArtifactPath -StartedUtc $effectiveActiveRunStartedUtc -RunInstanceId $RunInstanceId -OwnedClientPid $selectedClientPid -OwnedClientPath $selectedClientPath
+                    if (-not [bool]$ownershipPersisted.persisted) {
+                        throw ('RUNTIME: unable to persist owned client identity ({0}).' -f [string]$ownershipPersisted.reason)
+                    }
                 }
             }
             elseif ($runtimeState.client.state -eq 'duplicated') {
@@ -1916,7 +2889,7 @@ function Invoke-MoveRoundTripScenario {
                 Write-OperatorStatus 'Please log in character Test.'
                 $activePhaseName = 'sessionVerification'
                 $phase.sessionVerification.status = 'running'
-                $onlineReady = Wait-ForCharacterOnline -Endpoint $TokenConfig.endpoint -Token $TokenConfig.token -RequestSeconds $Request.timeouts.requestSeconds -CharacterGuid $Request.target.characterGuid -SessionSeconds $Request.timeouts.sessionSeconds -RequestId $Request.requestId -ProcessId $currentProcessId -ActiveStatusPath $activeStatusPath -ResultArtifactPath $ResultArtifactPath -ActiveRunStartedUtc $effectiveActiveRunStartedUtc -OwnedClientPid $selectedClientPid -OwnedClientPath $selectedClientPath
+                $onlineReady = Wait-ForCharacterOnline -Endpoint $TokenConfig.endpoint -Token $TokenConfig.token -RequestSeconds $Request.timeouts.requestSeconds -CharacterGuid $Request.target.characterGuid -SessionSeconds $Request.timeouts.sessionSeconds -RequestId $Request.requestId -ProcessId $currentProcessId -ActiveStatusPath $activeStatusPath -ResultArtifactPath $ResultArtifactPath -ActiveRunStartedUtc $effectiveActiveRunStartedUtc -RunInstanceId $RunInstanceId -OwnedClientPid $selectedClientPid -OwnedClientPath $selectedClientPath
                 $phase.sessionVerification.status = if ($onlineReady) { 'success' } else { 'failed' }
                 if (-not $onlineReady) {
                     throw 'RUNTIME: session timeout waiting for character to become online.'
@@ -1935,7 +2908,7 @@ function Invoke-MoveRoundTripScenario {
                 $activePhaseName = 'credentialSubmission'
                 $phase.credentialSubmission.status = 'running'
                 try {
-                    $keyboardLogin = Invoke-KeyboardLocalLogin -KeyboardConfig $keyboardConfig -Request $Request -TokenConfig $TokenConfig -OwnedClientPid $selectedClientPid -OwnedClientPath $selectedClientPath -ProcessId $currentProcessId -RequestId $Request.requestId -ActiveStatusPath $activeStatusPath -ResultArtifactPath $ResultArtifactPath -ActiveRunStartedUtc $effectiveActiveRunStartedUtc
+                    $keyboardLogin = Invoke-KeyboardLocalLogin -KeyboardConfig $keyboardConfig -Request $Request -TokenConfig $TokenConfig -OwnedClientPid $selectedClientPid -OwnedClientPath $selectedClientPath -ProcessId $currentProcessId -RequestId $Request.requestId -ActiveStatusPath $activeStatusPath -ResultArtifactPath $ResultArtifactPath -ActiveRunStartedUtc $effectiveActiveRunStartedUtc -RunInstanceId $RunInstanceId
                     $onlineReady = if ($keyboardLogin -is [bool]) { [bool]$keyboardLogin } else { [bool]$keyboardLogin.onlineReady }
                     $phase.credentialSubmission.status = 'success'
                     $phase.characterEntrySubmission.status = 'success'
@@ -1986,23 +2959,31 @@ function Invoke-MoveRoundTripScenario {
             throw 'PRECONDITION: character session is offline before scenario execution.'
         }
 
-        if (-not (Get-Command -Name Invoke-WowTestMoveRoundTrip -ErrorAction SilentlyContinue)) {
-            $runnerScript = Resolve-AbsolutePath -Path 'tools/testing/Invoke-WowTestMoveRoundTrip.ps1'
-            . $runnerScript
-        }
-
-        Set-RuntimeActiveRunState -RequestId $Request.requestId -OwningPid $currentProcessId -StartedUtc $effectiveActiveRunStartedUtc -ResultArtifactPath $ResultArtifactPath -State 'scenario-execution' -LockName $RuntimeLockName -RecoveredAbandonedMutex:$RecoveredAbandonedMutex
+        Set-RuntimeActiveRunState -RequestId $Request.requestId -OwningPid $currentProcessId -StartedUtc $effectiveActiveRunStartedUtc -ResultArtifactPath $ResultArtifactPath -State 'scenario-execution' -RunInstanceId $RunInstanceId -LockName $RuntimeLockName -RecoveredAbandonedMutex:$RecoveredAbandonedMutex
         $activePhaseName = 'execute'
 
-        $legacyConfig = Convert-ScenarioToLegacyRunnerConfig -Request $Request -TokenConfig $TokenConfig
-
-        $tempConfigPath = [System.IO.Path]::GetTempFileName()
-        try {
-            ($legacyConfig | ConvertTo-Json -Depth 10) | Set-Content -LiteralPath $tempConfigPath -Encoding UTF8
-            $legacyRun = Invoke-WowTestMoveRoundTrip -ConfigPath $tempConfigPath
+        if ($PetBattleProof) {
+            $legacyRun = Invoke-PetBattleStateProofExecution -Request $Request -TokenConfig $TokenConfig -ExpectedCharacterName $ExpectedCharacterName
+            if ($legacyRun -and ($legacyRun.PSObject.Properties.Name -contains 'proofDiagnostic') -and $legacyRun.proofDiagnostic) {
+                $diagnostics.Add($legacyRun.proofDiagnostic) | Out-Null
+            }
         }
-        finally {
-            Remove-Item -LiteralPath $tempConfigPath -Force -ErrorAction SilentlyContinue
+        else {
+            if (-not (Get-Command -Name Invoke-WowTestMoveRoundTrip -ErrorAction SilentlyContinue)) {
+                $runnerScript = Resolve-AbsolutePath -Path 'tools/testing/Invoke-WowTestMoveRoundTrip.ps1'
+                . $runnerScript
+            }
+
+            $legacyConfig = Convert-ScenarioToLegacyRunnerConfig -Request $Request -TokenConfig $TokenConfig
+
+            $tempConfigPath = [System.IO.Path]::GetTempFileName()
+            try {
+                ($legacyConfig | ConvertTo-Json -Depth 10) | Set-Content -LiteralPath $tempConfigPath -Encoding UTF8
+                $legacyRun = Invoke-WowTestMoveRoundTrip -ConfigPath $tempConfigPath
+            }
+            finally {
+                Remove-Item -LiteralPath $tempConfigPath -Force -ErrorAction SilentlyContinue
+            }
         }
 
         if ($legacyRun.Result.runs.Count -gt 0) {
@@ -2025,6 +3006,18 @@ function Invoke-MoveRoundTripScenario {
     catch {
         $overallStatus = 'FAIL'
         $message = $_.Exception.Message
+
+        $foregroundDiagnostics = Get-LastForegroundVerificationDiagnostics
+        if ($foregroundDiagnostics) {
+            $diagnostics.Add([ordered]@{
+                category = 'foreground-verification'
+                state = 'failed'
+                detail = 'owned-client-foreground-mismatch'
+                data = $foregroundDiagnostics
+            }) | Out-Null
+            Clear-LastForegroundVerificationDiagnostics
+        }
+
         Finalize-PhaseStatesAfterFailure -Phases $phase -FailedPhaseName $activePhaseName -FailureDetail $message
         if ($phase.runtimePreparation.status -eq 'running') {
             $phase.runtimePreparation.status = 'failed'
@@ -2044,13 +3037,14 @@ function Invoke-MoveRoundTripScenario {
     }
     finally {
         Remove-FileIfExists -Path $activeStatusPath
+        Clear-LastForegroundVerificationDiagnostics
         $runtime.startedByRun = @($startedOwned.ToArray())
 
         $phase.runtimeTeardown.status = 'running'
         $teardownWatch = [System.Diagnostics.Stopwatch]::StartNew()
 
         try {
-            Set-RuntimeActiveRunState -RequestId $Request.requestId -OwningPid $currentProcessId -StartedUtc $effectiveActiveRunStartedUtc -ResultArtifactPath $ResultArtifactPath -State 'runtime-teardown' -LockName $RuntimeLockName -RecoveredAbandonedMutex:$RecoveredAbandonedMutex
+            Set-RuntimeActiveRunState -RequestId $Request.requestId -OwningPid $currentProcessId -StartedUtc $effectiveActiveRunStartedUtc -ResultArtifactPath $ResultArtifactPath -State 'runtime-teardown' -RunInstanceId $RunInstanceId -LockName $RuntimeLockName -RecoveredAbandonedMutex:$RecoveredAbandonedMutex
 
             if ($Policy.cleanup -eq 'started-by-run') {
                 if ($startedOwned.Count -gt 0) {
@@ -2061,8 +3055,12 @@ function Invoke-MoveRoundTripScenario {
                     }
 
                     $stoppedPids = $true
-                    if ($startedOwnedPids.Count -gt 0) {
-                        $stoppedPids = Stop-RequestedProcessIds -ProcessIds @($startedOwnedPids.ToArray()) -TimeoutSeconds $Request.timeouts.readinessSeconds
+                    if ($startedOwned -contains 'WoW 10.2.7 - Firestorm') {
+                        $ownedCleanup = Invoke-OwnedClientCleanupFromRuntimeMarker -RequestId $Request.requestId -RunInstanceId $RunInstanceId -CanonicalClientPath $selectedClientPath -TimeoutSeconds $Request.timeouts.readinessSeconds
+                        $stoppedPids = [bool]$ownedCleanup.cleaned
+                        if (-not $stoppedPids) {
+                            throw ('TEARDOWN: owned client cleanup uncertainty ({0}).' -f [string]$ownedCleanup.reason)
+                        }
                     }
 
                     $stopped = ($stoppedNames -and $stoppedPids)
@@ -2120,7 +3118,9 @@ function Invoke-WowTestRun {
         [string]$ClientOverride,
         [string]$CleanupOverride,
         [string]$LoginOverride,
-        $RuntimeAdapter
+        $RuntimeAdapter,
+        [switch]$PetBattleProof,
+        [string]$ExpectedCharacterName = 'Test'
     )
 
     if ([string]::IsNullOrWhiteSpace($JsonFile) -and -not $Stdin) {
@@ -2143,16 +3143,22 @@ function Invoke-WowTestRun {
     $tokenConfig = Read-TokenConfig -Path 'tools/testing/wowtest.config.local.json'
     $resultArtifactPath = New-ResultArtifactPath -RequestId $request.requestId
 
+    $runtimeMarkerState = Get-RuntimeActiveRunResolutionState
+    if ($runtimeMarkerState.state -in @('stale', 'malformed')) {
+        throw 'RUNTIME: unresolved-stale-runtime-marker'
+    }
+
     $lockHandle = $null
     $lockStartedUtc = Get-UtcNow
     try {
         $lockHandle = Acquire-RuntimeLock -TimeoutMilliseconds $script:RuntimeLockTimeoutMilliseconds
-        Set-RuntimeActiveRunState -RequestId $request.requestId -OwningPid (Get-CurrentProcessId) -StartedUtc $lockStartedUtc -ResultArtifactPath $resultArtifactPath -State 'runtime-detection' -LockName $lockHandle.name -RecoveredAbandonedMutex:$lockHandle.abandoned
+        $runInstanceId = [Guid]::NewGuid().ToString('N')
+        Set-RuntimeActiveRunState -RequestId $request.requestId -OwningPid (Get-CurrentProcessId) -StartedUtc $lockStartedUtc -ResultArtifactPath $resultArtifactPath -State 'runtime-detection' -RunInstanceId $runInstanceId -LockName $lockHandle.name -RecoveredAbandonedMutex:$lockHandle.abandoned
         if ($lockHandle.abandoned) {
             Write-OperatorStatus ('runtime: recovered abandoned runtime lock {0}' -f $lockHandle.name)
         }
 
-        $result = Invoke-MoveRoundTripScenario -Request $request -Policy $policy -TokenConfig $tokenConfig -ResultArtifactPath $resultArtifactPath -ActiveRunStartedUtc $lockStartedUtc -RuntimeLockName $lockHandle.name -RecoveredAbandonedMutex:$lockHandle.abandoned -RuntimeAdapter $RuntimeAdapter
+        $result = Invoke-MoveRoundTripScenario -Request $request -Policy $policy -TokenConfig $tokenConfig -ResultArtifactPath $resultArtifactPath -ActiveRunStartedUtc $lockStartedUtc -RunInstanceId $runInstanceId -RuntimeLockName $lockHandle.name -RecoveredAbandonedMutex:$lockHandle.abandoned -RuntimeAdapter $RuntimeAdapter -PetBattleProof:$PetBattleProof -ExpectedCharacterName $ExpectedCharacterName
     }
     catch {
         if ($_.Exception.Message -eq 'RUNTIME: runtime-lock-unavailable') {
@@ -2218,33 +3224,12 @@ function Invoke-WowTestRun {
 }
 
 function Get-RuntimeActiveRunIfAlive {
-    $runtimePath = Get-RuntimeActiveRunPath
-    if (-not (Test-Path -LiteralPath $runtimePath)) {
+    $resolution = Get-RuntimeActiveRunResolutionState
+    if ($resolution.state -ne 'active') {
         return $null
     }
 
-    try {
-        $active = Get-Content -LiteralPath $runtimePath -Raw | ConvertFrom-Json
-    }
-    catch {
-        Remove-FileIfExists -Path $runtimePath
-        return $null
-    }
-
-    $ownerPid = 0
-    try {
-        $ownerPid = [int]$active.owningPid
-    }
-    catch {
-        $ownerPid = 0
-    }
-
-    if ($ownerPid -le 0 -or -not (Test-ProcessIdAlive -ProcessId $ownerPid)) {
-        Remove-FileIfExists -Path $runtimePath
-        return $null
-    }
-
-    return $active
+    return $resolution.marker
 }
 
 function Get-StatusFromResult {
@@ -2346,6 +3331,20 @@ if (-not $env:WOW_TEST_DOT_SOURCE) {
             $statusResult = Invoke-WowTestStatus -RequestId $RequestId
             ($statusResult | ConvertTo-Json -Depth 8) | Write-Output
             exit $script:ExitCodes.PASS
+        }
+
+        if ($Command -eq 'recover-owned-client') {
+            if ([string]::IsNullOrWhiteSpace($RequestId)) {
+                throw 'CLI: recover-owned-client requires --request-id.'
+            }
+
+            $recoverResult = Invoke-WowTestRecoverOwnedClient -RequestId $RequestId
+            ($recoverResult | ConvertTo-Json -Depth 10) | Write-Output
+            if ([string]$recoverResult.status -eq 'success') {
+                exit $script:ExitCodes.PASS
+            }
+
+            exit $script:ExitCodes.FAIL
         }
 
         $run = Invoke-WowTestRun -JsonFile $JsonFile -Stdin:$Stdin -ServerOverride $Server -ClientOverride $Client -CleanupOverride $Cleanup -LoginOverride $Login

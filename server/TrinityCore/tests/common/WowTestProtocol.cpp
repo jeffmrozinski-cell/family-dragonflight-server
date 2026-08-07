@@ -73,6 +73,17 @@ TEST_CASE("WowTest request parsing and protocol helpers", "[WowTest]")
         REQUIRE(result.Value.Target->CharacterGuid == 123);
     }
 
+    SECTION("valid pet-battle get-state request parses")
+    {
+        WowTest::ParseResult result = WowTest::ParseRequestBody(R"({"schemaVersion":1,"requestId":"pb-1","operation":"pet-battle.get-state","target":{"characterGuid":123}})");
+        REQUIRE(result.Success);
+        REQUIRE(result.Value.SchemaVersion == 1);
+        REQUIRE(result.Value.RequestId == "pb-1");
+        REQUIRE(result.Value.Operation == WowTest::PetBattleGetStateOperation);
+        REQUIRE(result.Value.Target.has_value());
+        REQUIRE(result.Value.Target->CharacterGuid == 123);
+    }
+
     SECTION("missing target fails")
     {
         WowTest::ParseResult result = WowTest::ParseRequestBody(R"({"schemaVersion":1,"requestId":"state-1","operation":"character.get-state"})");
@@ -125,6 +136,34 @@ TEST_CASE("WowTest request parsing and protocol helpers", "[WowTest]")
     SECTION("unknown top-level field fails")
     {
         WowTest::ParseResult result = WowTest::ParseRequestBody(R"({"schemaVersion":1,"requestId":"state-1","operation":"character.get-state","target":{"characterGuid":123},"extra":1})");
+        REQUIRE_FALSE(result.Success);
+        REQUIRE(result.ErrorCode == WowTest::InvalidRequestErrorCode);
+    }
+
+    SECTION("pet-battle get-state missing target fails")
+    {
+        WowTest::ParseResult result = WowTest::ParseRequestBody(R"({"schemaVersion":1,"requestId":"pb-1","operation":"pet-battle.get-state"})");
+        REQUIRE_FALSE(result.Success);
+        REQUIRE(result.ErrorCode == WowTest::InvalidRequestErrorCode);
+    }
+
+    SECTION("pet-battle get-state wrong target type fails")
+    {
+        WowTest::ParseResult result = WowTest::ParseRequestBody(R"({"schemaVersion":1,"requestId":"pb-1","operation":"pet-battle.get-state","target":1})");
+        REQUIRE_FALSE(result.Success);
+        REQUIRE(result.ErrorCode == WowTest::InvalidRequestErrorCode);
+    }
+
+    SECTION("pet-battle get-state unknown target field fails")
+    {
+        WowTest::ParseResult result = WowTest::ParseRequestBody(R"({"schemaVersion":1,"requestId":"pb-1","operation":"pet-battle.get-state","target":{"characterGuid":123,"extra":1}})");
+        REQUIRE_FALSE(result.Success);
+        REQUIRE(result.ErrorCode == WowTest::InvalidRequestErrorCode);
+    }
+
+    SECTION("pet-battle get-state unknown top-level field fails")
+    {
+        WowTest::ParseResult result = WowTest::ParseRequestBody(R"({"schemaVersion":1,"requestId":"pb-1","operation":"pet-battle.get-state","target":{"characterGuid":123},"extra":1})");
         REQUIRE_FALSE(result.Success);
         REQUIRE(result.ErrorCode == WowTest::InvalidRequestErrorCode);
     }
@@ -237,6 +276,79 @@ TEST_CASE("WowTest request parsing and protocol helpers", "[WowTest]")
         REQUIRE(response.find("\"orientation\":0.5") != std::string::npos);
     }
 
+    SECTION("pet-battle not-in-battle normalization and response serialize only minimal fields")
+    {
+        WowTest::DispatchResult normalized = WowTest::NormalizePetBattleState(123, "Dad", false, false, false, 0);
+        REQUIRE(normalized.Success);
+        REQUIRE(normalized.PetBattle.has_value());
+        REQUIRE(static_cast<int>(normalized.PetBattle->State) == static_cast<int>(WowTest::PetBattleStateKind::NotInBattle));
+        REQUIRE_FALSE(normalized.PetBattle->Status.has_value());
+        REQUIRE_FALSE(normalized.PetBattle->Round.has_value());
+
+        WowTest::Request request;
+        request.SchemaVersion = 1;
+        request.RequestId = "pb-1";
+        request.Operation = "pet-battle.get-state";
+
+        std::string response = WowTest::BuildPetBattleStateSuccessResponse(request, *normalized.PetBattle);
+        REQUIRE(response.find("pet-battle.get-state") != std::string::npos);
+        REQUIRE(response.find("\"state\":\"not-in-battle\"") != std::string::npos);
+        REQUIRE(response.find("\"status\"") == std::string::npos);
+        REQUIRE(response.find("\"round\"") == std::string::npos);
+        REQUIRE(response.find("health") == std::string::npos);
+        REQUIRE(response.find("species") == std::string::npos);
+        REQUIRE(response.find("ProxyGuid") == std::string::npos);
+        REQUIRE(response.find("0x") == std::string::npos);
+    }
+
+    SECTION("pet-battle active opening normalization serializes round")
+    {
+        WowTest::DispatchResult normalized = WowTest::NormalizePetBattleState(123, "Dad", true, false, false, 7);
+        REQUIRE(normalized.Success);
+        REQUIRE(normalized.PetBattle.has_value());
+        REQUIRE(static_cast<int>(normalized.PetBattle->State) == static_cast<int>(WowTest::PetBattleStateKind::Active));
+        REQUIRE(static_cast<int>(*normalized.PetBattle->Status) == static_cast<int>(WowTest::PetBattleStatusKind::Opening));
+        REQUIRE(normalized.PetBattle->Round == 7u);
+
+        WowTest::Request request;
+        request.SchemaVersion = 1;
+        request.RequestId = "pb-2";
+        request.Operation = "pet-battle.get-state";
+
+        std::string response = WowTest::BuildPetBattleStateSuccessResponse(request, *normalized.PetBattle);
+        REQUIRE(response.find("\"state\":\"active\"") != std::string::npos);
+        REQUIRE(response.find("\"status\":\"opening\"") != std::string::npos);
+        REQUIRE(response.find("\"round\":7") != std::string::npos);
+        REQUIRE(response.find("petGuid") == std::string::npos);
+        REQUIRE(response.find("ability") == std::string::npos);
+        REQUIRE(response.find("aura") == std::string::npos);
+    }
+
+    SECTION("pet-battle active awaiting-input normalization serializes")
+    {
+        WowTest::DispatchResult normalized = WowTest::NormalizePetBattleState(123, "Dad", true, true, false, 2);
+        REQUIRE(normalized.Success);
+        REQUIRE(normalized.PetBattle.has_value());
+        REQUIRE(static_cast<int>(*normalized.PetBattle->Status) == static_cast<int>(WowTest::PetBattleStatusKind::AwaitingInput));
+        REQUIRE(normalized.PetBattle->Round == 2u);
+    }
+
+    SECTION("pet-battle active finalizing normalization serializes")
+    {
+        WowTest::DispatchResult normalized = WowTest::NormalizePetBattleState(123, "Dad", true, false, true, 5);
+        REQUIRE(normalized.Success);
+        REQUIRE(normalized.PetBattle.has_value());
+        REQUIRE(static_cast<int>(*normalized.PetBattle->Status) == static_cast<int>(WowTest::PetBattleStatusKind::Finalizing));
+        REQUIRE(normalized.PetBattle->Round == 5u);
+    }
+
+    SECTION("pet-battle inconsistent not-active state fails")
+    {
+        WowTest::DispatchResult normalized = WowTest::NormalizePetBattleState(123, "Dad", false, true, false, 0);
+        REQUIRE_FALSE(normalized.Success);
+        REQUIRE(normalized.ErrorCode == WowTest::PetBattleStateInconsistentErrorCode);
+    }
+
     SECTION("move success response serializes accepted destination")
     {
         WowTest::Request request;
@@ -270,6 +382,7 @@ TEST_CASE("WowTest request parsing and protocol helpers", "[WowTest]")
         std::string characterUnavailable = WowTest::BuildErrorResponse(std::string("req-123"), std::string("character.get-state"), WowTest::CharacterSessionUnavailableErrorCode, "The configured character is not available in world.");
         std::string timeout = WowTest::BuildErrorResponse(std::string("req-123"), std::string("character.get-state"), WowTest::WorldDispatchTimeoutErrorCode, "WowTest request timed out waiting for world thread execution.");
         std::string internal = WowTest::BuildErrorResponse(std::string("req-123"), std::string("character.get-state"), WowTest::InternalErrorCode, "WowTest failed while resolving live character state.");
+        std::string petBattleInconsistent = WowTest::BuildErrorResponse(std::string("req-123"), std::string("pet-battle.get-state"), WowTest::PetBattleStateInconsistentErrorCode, "WowTest could not represent the current pet-battle state coherently.");
         std::string crossMap = WowTest::BuildErrorResponse(std::string("req-123"), std::string("character.move"), WowTest::UnsupportedCrossMapMoveErrorCode, "character.move currently supports only same-map movement.");
         std::string invalidDestination = WowTest::BuildErrorResponse(std::string("req-123"), std::string("character.move"), WowTest::InvalidDestinationErrorCode, "Destination map or coordinates are invalid for character.move.");
         std::string movementRejected = WowTest::BuildErrorResponse(std::string("req-123"), std::string("character.move"), WowTest::MovementRejectedErrorCode, "Player::TeleportTo rejected the requested same-map movement.");
@@ -278,6 +391,7 @@ TEST_CASE("WowTest request parsing and protocol helpers", "[WowTest]")
         REQUIRE(characterUnavailable.find(WowTest::CharacterSessionUnavailableErrorCode.data()) != std::string::npos);
         REQUIRE(timeout.find(WowTest::WorldDispatchTimeoutErrorCode.data()) != std::string::npos);
         REQUIRE(internal.find(WowTest::InternalErrorCode.data()) != std::string::npos);
+        REQUIRE(petBattleInconsistent.find(WowTest::PetBattleStateInconsistentErrorCode.data()) != std::string::npos);
         REQUIRE(crossMap.find(WowTest::UnsupportedCrossMapMoveErrorCode.data()) != std::string::npos);
         REQUIRE(invalidDestination.find(WowTest::InvalidDestinationErrorCode.data()) != std::string::npos);
         REQUIRE(movementRejected.find(WowTest::MovementRejectedErrorCode.data()) != std::string::npos);

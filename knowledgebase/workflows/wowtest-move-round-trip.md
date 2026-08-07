@@ -44,6 +44,21 @@ Verified behavior:
 - Verified post-cleanup authoritative polling (90-second bound, 5-second interval) reached offline immediately for `GUID 8 / Test` with measured first-offline duration `0` seconds and final detail `character-session-unavailable`.
 - The measured `0` second disappearance does not match the earlier approximately 60-second delayed-disappearance observation.
 - Wrapper launch contract now requires explicit argument escaping and an explicit working directory; stderr status lines are captured as diagnostics while child exit code remains the success/failure authority.
+- Pester suite test-mode hygiene now scopes `WOW_TEST_TEST_MODE=1` to bounded test execution blocks and restores the prior process-environment state (restore previous value when present, remove when previously absent).
+- Foreground ownership verification failures now retain bounded diagnostics in runtime result artifacts, including owned/foreground PID and window-handle identity, focus call return values, elapsed timing, and optional window title/class when available.
+- Foreground ownership enforcement remains fail-closed: foreground PID must equal owned client PID; mismatch still throws `RUNTIME: foreground verification failed for owned client window.`
+- Foreground activation now verifies that the supplied owned window handle resolves to the exact owned client PID before attempting focus transfer.
+- Foreground activation still tries the simple path first (`ShowWindowAsync`, `AppActivate`, `SetForegroundWindow`).
+- If simple activation does not yield owned foreground PID, one bounded thread-input attachment fallback is attempted.
+- Thread-input attachments are detached in `finally` in reverse order for every successful attach.
+- Final foreground PID equality remains mandatory before keyboard input; no guard bypass or automatic login retry was introduced.
+- Tracked orchestration now includes `Invoke-WowTestPetBattleStateProof`, which reuses the standard runtime lifecycle and issues exactly one `Get-PetBattleState` request after authoritative online confirmation.
+- Pet-battle proof validation is fail-closed for `not-in-battle`: `battle.status` and `battle.round` must be absent properties (a present property, including explicit `null`, fails validation).
+- `Get-PetBattleState` and `ConvertFrom-PetBattleStateResponse` now treat null, empty, or unparseable HTTP response bodies as bounded non-success diagnostics and never throw from body parsing paths.
+- During proof-failure paths, same-run runtime marker transitions preserve `runInstanceId`, `ownedClientPid`, and `ownedClientPath` through runtime teardown so owned-client cleanup uses stable ownership evidence.
+- When `client=ensure-running` launches an owned client process, the runtime active marker now persists `ownedClientPid`, canonical `ownedClientPath`, and run identity immediately after ownership verification and before keyboard-local submission.
+- Runtime marker state updates preserve persisted owned-client identity fields across phase transitions so teardown and bounded recovery operate on identical ownership evidence.
+- The bounded recovery command `recover-owned-client` now validates request identity, run identity, PID liveness, and exact path match before stopping a client PID; it returns `uncertain` and leaves markers untouched when ownership proof is incomplete.
 - Verified local validation used position tolerance `0.05`, orientation tolerance `0.01`, and request timeout `5` seconds.
 - Two consecutive live round-trip runs succeeded without manual repair between runs.
 - In both runs, the second run began from the original restored state.
@@ -56,3 +71,4 @@ Current scope limits:
 - Cross-map movement is unsupported in v1.
 - Credential entry and character selection are manual unless explicit keyboard-local policy is selected and all keyboard-local preconditions pass.
 - Generic scenario composition remains deferred.
+- Script-level cleanup cannot run after forced termination of the entire PowerShell host process because the host no longer exists.

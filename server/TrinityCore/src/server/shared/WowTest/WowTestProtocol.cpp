@@ -191,6 +191,34 @@ Optional<RequestedDestination> ParseDestination(rapidjson::Value const& destinat
 
     return parsedDestination;
 }
+
+char const* ToPetBattleStateString(PetBattleStateKind state)
+{
+    switch (state)
+    {
+        case PetBattleStateKind::NotInBattle:
+            return "not-in-battle";
+        case PetBattleStateKind::Active:
+            return "active";
+        default:
+            return "active";
+    }
+}
+
+char const* ToPetBattleStatusString(PetBattleStatusKind status)
+{
+    switch (status)
+    {
+        case PetBattleStatusKind::Opening:
+            return "opening";
+        case PetBattleStatusKind::AwaitingInput:
+            return "awaiting-input";
+        case PetBattleStatusKind::Finalizing:
+            return "finalizing";
+        default:
+            return "opening";
+    }
+}
 }
 
 Optional<std::string> ExtractBearerToken(std::string_view authorizationHeader)
@@ -319,6 +347,32 @@ ParseResult ParseRequestBody(std::string_view body)
         return result;
     }
 
+    if (result.Value.Operation == PetBattleGetStateOperation)
+    {
+        if (document.MemberCount() != 4)
+        {
+            result.ErrorCode = InvalidRequestErrorCode;
+            result.ErrorMessage = "pet-battle.get-state requests must contain exactly schemaVersion, requestId, operation, and target.";
+            return result;
+        }
+
+        auto target = document.FindMember("target");
+        if (target == document.MemberEnd())
+        {
+            result.ErrorCode = InvalidRequestErrorCode;
+            result.ErrorMessage = "target is required.";
+            return result;
+        }
+
+        Optional<uint64> guid = ParseTargetCharacterGuid(target->value, result);
+        if (!guid)
+            return result;
+
+        result.Value.Target = RequestTarget{ *guid };
+        result.Success = true;
+        return result;
+    }
+
     if (result.Value.Operation == CharacterMoveOperation)
     {
         if (document.MemberCount() != 5)
@@ -386,6 +440,43 @@ DispatchResult ValidateCharacterGetStateTarget(uint64 configuredAllowedGuid, uin
     return result;
 }
 
+DispatchResult NormalizePetBattleState(uint64 characterGuid, std::string characterName, bool active, bool readyForInput, bool finalizing, uint32 round)
+{
+    DispatchResult result;
+    result.Success = true;
+
+    PetBattleState state;
+    state.CharacterGuid = characterGuid;
+    state.CharacterName = std::move(characterName);
+
+    if (!active)
+    {
+        if (readyForInput || finalizing || round != 0)
+        {
+            result.Success = false;
+            result.ErrorCode = PetBattleStateInconsistentErrorCode;
+            result.ErrorMessage = "WowTest could not represent the current pet-battle state coherently.";
+            return result;
+        }
+
+        state.State = PetBattleStateKind::NotInBattle;
+        result.PetBattle = std::move(state);
+        return result;
+    }
+
+    state.State = PetBattleStateKind::Active;
+    state.Round = round;
+    if (finalizing)
+        state.Status = PetBattleStatusKind::Finalizing;
+    else if (readyForInput)
+        state.Status = PetBattleStatusKind::AwaitingInput;
+    else
+        state.Status = PetBattleStatusKind::Opening;
+
+    result.PetBattle = std::move(state);
+    return result;
+}
+
 std::string BuildHealthSuccessResponse(Request const& request)
 {
     return SerializeResponse(request.RequestId, request.Operation, true, "worldserver", "ready", {}, {});
@@ -417,6 +508,47 @@ std::string BuildCharacterStateSuccessResponse(Request const& request, Character
     liveState.AddMember("z", state.Z, allocator);
     liveState.AddMember("orientation", state.Orientation, allocator);
     result.AddMember("state", liveState.Move(), allocator);
+
+    document.AddMember("result", result.Move(), allocator);
+    document.AddMember("error", rapidjson::Value().SetNull(), allocator);
+
+    rapidjson::StringBuffer buffer;
+    rapidjson::Writer<rapidjson::StringBuffer> writer(buffer);
+    document.Accept(writer);
+    return buffer.GetString();
+}
+
+std::string BuildPetBattleStateSuccessResponse(Request const& request, PetBattleState const& state)
+{
+    rapidjson::Document document;
+    auto& allocator = document.GetAllocator();
+    document.SetObject();
+
+    document.AddMember("schemaVersion", WowTest::SchemaVersion, allocator);
+    document.AddMember("requestId", rapidjson::Value(request.RequestId.c_str(), allocator), allocator);
+    document.AddMember("status", rapidjson::Value("success", allocator), allocator);
+    document.AddMember("operation", rapidjson::Value(request.Operation.c_str(), allocator), allocator);
+
+    rapidjson::Value result(rapidjson::kObjectType);
+
+    rapidjson::Value character(rapidjson::kObjectType);
+    character.AddMember("guid", state.CharacterGuid, allocator);
+    character.AddMember("name", rapidjson::Value(state.CharacterName.c_str(), allocator), allocator);
+    result.AddMember("character", character.Move(), allocator);
+
+    rapidjson::Value battle(rapidjson::kObjectType);
+    battle.AddMember("state", rapidjson::Value(ToPetBattleStateString(state.State), allocator), allocator);
+
+    if (state.State == PetBattleStateKind::Active)
+    {
+        if (!state.Status || !state.Round)
+            return BuildErrorResponse(request.RequestId, request.Operation, InternalErrorCode, "WowTest pet-battle state payload was incomplete.");
+
+        battle.AddMember("status", rapidjson::Value(ToPetBattleStatusString(*state.Status), allocator), allocator);
+        battle.AddMember("round", *state.Round, allocator);
+    }
+
+    result.AddMember("battle", battle.Move(), allocator);
 
     document.AddMember("result", result.Move(), allocator);
     document.AddMember("error", rapidjson::Value().SetNull(), allocator);

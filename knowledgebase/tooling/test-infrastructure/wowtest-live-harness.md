@@ -85,6 +85,15 @@ Operational workflow notes:
 knowledgebase/workflows/wowtest-move-round-trip.md
 ```
 
+Current read-only control-plane catalog:
+
+- `health`
+- `character.get-state`
+- `pet-battle.get-state`
+- `character.move`
+
+`pet-battle.get-state` currently observes only the session-owned `WorldSession::PetBattleTestState` lifecycle confirmed in this repository. It is not yet a general production pet-battle manager or registry inspection surface.
+
 ## Proven live result
 
 The unattended movement lifecycle was verified by:

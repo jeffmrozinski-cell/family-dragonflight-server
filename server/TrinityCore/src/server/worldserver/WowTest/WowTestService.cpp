@@ -7,6 +7,7 @@
 #include "Player.h"
 #include "Position.h"
 #include "World.h"
+#include "WorldSession.h"
 #include "WowTest/WowTestConfig.h"
 #include "WowTest/WowTestDispatch.h"
 #include "Util.h"
@@ -64,6 +65,34 @@ DispatchResult CollectCharacterState(uint64 characterGuid)
         result.Success = false;
         result.ErrorCode = InternalErrorCode;
         result.ErrorMessage = "WowTest failed while resolving live character state.";
+        return result;
+    }
+}
+
+DispatchResult CollectPetBattleState(uint64 characterGuid)
+{
+    try
+    {
+        ObjectGuid const guid = ObjectGuid::Create<HighGuid::Player>(characterGuid);
+        Player* player = ObjectAccessor::FindConnectedPlayer(guid);
+        if (!player || !player->IsInWorld() || player->GetSession() == nullptr)
+            return BuildCharacterSessionUnavailableResult();
+
+        WorldSession::PetBattleTestState const& petBattleState = player->GetSession()->GetPetBattleTestState();
+        return NormalizePetBattleState(
+            player->GetGUID().GetCounter(),
+            player->GetName(),
+            petBattleState.Active,
+            petBattleState.ReadyForInput,
+            petBattleState.Finalizing,
+            petBattleState.Round);
+    }
+    catch (...)
+    {
+        DispatchResult result;
+        result.Success = false;
+        result.ErrorCode = InternalErrorCode;
+        result.ErrorMessage = "WowTest failed while resolving live pet-battle state.";
         return result;
     }
 }
@@ -328,6 +357,73 @@ Trinity::Net::Http::RequestHandlerResult WowTestService::HandleRequest(std::shar
         context.response.set(boost::beast::http::field::content_type, "application/json;charset=utf-8");
         context.response.body() = BuildCharacterStateSuccessResponse(parseResult.Value, *dispatchResult.State);
         TC_LOG_DEBUG("server.http.wowtest", "Responding 200 character.get-state");
+        return Trinity::Net::Http::RequestHandlerResult::Handled;
+    }
+
+    if (parseResult.Value.Operation == PetBattleGetStateOperation)
+    {
+        if (!parseResult.Value.Target)
+        {
+            context.response.result(boost::beast::http::status::unprocessable_entity);
+            context.response.set(boost::beast::http::field::content_type, "application/json;charset=utf-8");
+            context.response.body() = BuildErrorResponse(parseResult.SafeRequestId, parseResult.SafeOperation, InvalidRequestErrorCode, "pet-battle.get-state requests must include a target object.");
+            TC_LOG_DEBUG("server.http.wowtest", "Responding 422 invalid-request");
+            return Trinity::Net::Http::RequestHandlerResult::Handled;
+        }
+
+        DispatchResult targetValidation = ValidateCharacterGetStateTarget(_allowedCharacterGuid, parseResult.Value.Target->CharacterGuid);
+        if (!targetValidation.Success)
+        {
+            context.response.result(boost::beast::http::status::forbidden);
+            context.response.set(boost::beast::http::field::content_type, "application/json;charset=utf-8");
+            context.response.body() = BuildErrorResponse(parseResult.SafeRequestId, parseResult.SafeOperation, targetValidation.ErrorCode, targetValidation.ErrorMessage);
+            TC_LOG_DEBUG("server.http.wowtest", "Responding 403 {}", targetValidation.ErrorCode);
+            return Trinity::Net::Http::RequestHandlerResult::Handled;
+        }
+
+        std::future<DispatchResult> future = sWorld->GetWowTestDispatchQueue().Enqueue([requestedGuid = parseResult.Value.Target->CharacterGuid]()
+        {
+            return CollectPetBattleState(requestedGuid);
+        });
+
+        if (future.wait_for(WorldThreadDispatcher::Timeout) != std::future_status::ready)
+        {
+            context.response.result(boost::beast::http::status::gateway_timeout);
+            context.response.set(boost::beast::http::field::content_type, "application/json;charset=utf-8");
+            context.response.body() = BuildErrorResponse(parseResult.SafeRequestId, parseResult.SafeOperation, WorldDispatchTimeoutErrorCode, "WowTest request timed out waiting for world thread execution.");
+            TC_LOG_DEBUG("server.http.wowtest", "Responding 504 world-dispatch-timeout");
+            return Trinity::Net::Http::RequestHandlerResult::Handled;
+        }
+
+        DispatchResult dispatchResult = future.get();
+        if (!dispatchResult.Success)
+        {
+            boost::beast::http::status responseStatus = boost::beast::http::status::internal_server_error;
+            if (dispatchResult.ErrorCode == CharacterSessionUnavailableErrorCode)
+                responseStatus = boost::beast::http::status::not_found;
+            else if (dispatchResult.ErrorCode == PetBattleStateInconsistentErrorCode)
+                responseStatus = boost::beast::http::status::conflict;
+
+            context.response.result(responseStatus);
+            context.response.set(boost::beast::http::field::content_type, "application/json;charset=utf-8");
+            context.response.body() = BuildErrorResponse(parseResult.SafeRequestId, parseResult.SafeOperation, dispatchResult.ErrorCode, dispatchResult.ErrorMessage);
+            TC_LOG_DEBUG("server.http.wowtest", "Responding {} {}", context.response.result_int(), dispatchResult.ErrorCode);
+            return Trinity::Net::Http::RequestHandlerResult::Handled;
+        }
+
+        if (!dispatchResult.PetBattle)
+        {
+            context.response.result(boost::beast::http::status::internal_server_error);
+            context.response.set(boost::beast::http::field::content_type, "application/json;charset=utf-8");
+            context.response.body() = BuildErrorResponse(parseResult.SafeRequestId, parseResult.SafeOperation, InternalErrorCode, "WowTest dispatch returned no pet-battle payload.");
+            TC_LOG_DEBUG("server.http.wowtest", "Responding 500 internal-error (no pet-battle payload)");
+            return Trinity::Net::Http::RequestHandlerResult::Handled;
+        }
+
+        context.response.result(boost::beast::http::status::ok);
+        context.response.set(boost::beast::http::field::content_type, "application/json;charset=utf-8");
+        context.response.body() = BuildPetBattleStateSuccessResponse(parseResult.Value, *dispatchResult.PetBattle);
+        TC_LOG_DEBUG("server.http.wowtest", "Responding 200 pet-battle.get-state");
         return Trinity::Net::Http::RequestHandlerResult::Handled;
     }
 
